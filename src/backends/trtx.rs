@@ -44,13 +44,16 @@ use crate::converters::trtx_logger as LOGGER;
 use crate::error::Error;
 
 use crate::error::GraphBuilderError;
-use crate::graph::WeightsToHash;
+use crate::graph::{
+    ConstantReference, HostSlice, ResolveRequest, ResolveResponse, ResolveWeights, WeightsToHash,
+};
 use crate::mlcontext::ListDevices;
 use crate::mlcontext::MLTensor;
 use crate::mlcontext::RustNNOptions;
 use crate::mlcontext::{MLBackendBuilder, MLGraph, MLNamedTensors};
 use crate::mlcontext::{MLBackendContext, MLBackendGraph};
 use crate::mlcontextoptions::TrtxOptions;
+use crate::weight_resolvers::FileResolver;
 
 /// Reexport [trtx::dynamically_load_tensorrt] so RustNN users (like pywebnn) can hint to location
 /// of TensorRT library without adding trtx as dependency themselves
@@ -67,6 +70,12 @@ enum HostMemoryOrVec<'memory> {
     HostMemory(HostMemory<'memory>),
     Cow(Cow<'memory, [u8]>),
 }
+
+// SAFETY: `HostMemory` uniquely owns the serialized TensorRT plan. After
+// `build_serialized_network` returns, this code only moves that ownership to the calling thread,
+// where the bytes are read and the allocation is eventually dropped. No thread accesses it
+// concurrently, and the builder outlives the scoped worker and the returned host memory.
+unsafe impl Send for HostMemoryOrVec<'_> {}
 
 impl<'memory> AsRef<[u8]> for HostMemoryOrVec<'memory> {
     fn as_ref(&self) -> &[u8] {
@@ -291,6 +300,194 @@ fn graph_build_error(source: impl std::error::Error + Send + Sync + 'static) -> 
     Error::GraphBuildError {
         source: Box::new(source),
     }
+}
+
+// Declared after staging allocations so every exit drains CUDA before freeing host memory.
+struct WeightUploadStream(Arc<CudaStream>);
+
+impl Drop for WeightUploadStream {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.synchronize() {
+            warn!("Failed to drain weight upload stream: {error}");
+        }
+    }
+}
+
+fn upload_resolved_constants(
+    cuda_context: &Arc<CudaContext>,
+    graph: &GraphInfo,
+    unused_constants: &HashSet<u32>,
+) -> crate::error::Result<Vec<(u32, TrtxTensorStorage)>> {
+    const BUFFER_COUNT: usize = 4;
+    const BUFFER_SIZE: usize = 16 * 1024 * 1024;
+
+    let mut references = graph
+        .constant_operand_ids_to_handles
+        .iter()
+        .filter(|(id, _)| !unused_constants.contains(id))
+        .filter_map(|(&id, reference)| match reference {
+            ConstantReference::FileRef(reference) => Some((id, reference)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if references.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Operand validation belongs to the backend; the resolver only needs byte ranges.
+    for &(id, reference) in &references {
+        let operand = graph.operands.get(id as usize).ok_or_else(|| {
+            GraphBuilderError::InconsistentGraphInfo {
+                message: format!("FileRef constant {id} has no operand descriptor"),
+            }
+        })?;
+        let expected = operand.descriptor.byte_length().ok_or_else(|| {
+            GraphBuilderError::RequestedConstantDataForDynamicallyShapedConstant {
+                id,
+                desc: operand.descriptor.clone(),
+            }
+        })?;
+        if reference.len != expected {
+            return Err(GraphBuilderError::InconsistentGraphInfo {
+                message: format!(
+                    "FileRef for constant {id} has {} bytes, expected {expected}",
+                    reference.len
+                ),
+            }
+            .into());
+        }
+    }
+    let mut resolver = FileResolver::new()?;
+    references.sort_unstable_by(|a, b| {
+        a.1.path
+            .cmp(&b.1.path)
+            .then_with(|| a.1.offset.cmp(&b.1.offset))
+    });
+
+    let stream = cuda_context.new_stream().map_err(graph_build_error)?;
+    let mut buffers = (0..BUFFER_COUNT)
+        .map(|_| -> TrtxResult<HostTensor> {
+            let mut buffer =
+                HostTensor::new_with_stream(cuda_context, BUFFER_SIZE, Arc::clone(&stream))?;
+            // SAFETY: Initialize the entire allocation before lending it as a byte slice.
+            unsafe { buffer.memory.as_mut_ptr()?.write_bytes(0, BUFFER_SIZE) };
+            Ok(buffer)
+        })
+        .collect::<TrtxResult<Vec<_>>>()
+        .map_err(graph_build_error)?;
+    let upload = WeightUploadStream(Arc::clone(&stream));
+    let completions = (0..BUFFER_COUNT)
+        .map(|_| cuda_context.new_event(None))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(graph_build_error)?;
+    let staging = buffers
+        .iter_mut()
+        .map(|buffer| {
+            buffer
+                .memory
+                .as_mut_slice()
+                .map(|slice| Arc::new(RwLock::new(slice)))
+        })
+        .collect::<std::result::Result<Vec<HostSlice<'_>>, _>>()
+        .map_err(graph_build_error)?;
+
+    // Allocate all destinations before the first asynchronous upload.
+    let mut uploaded = references
+        .iter()
+        .map(|(id, reference)| {
+            // SAFETY: Each byte is initialized by a resolved chunk before returning.
+            let memory = unsafe { stream.alloc::<u8>(reference.len) }.map_err(graph_build_error)?;
+            Ok((
+                *id,
+                TrtxTensorStorage::TrtxTensor(TrtxTensor {
+                    memory,
+                    stream: Arc::clone(&stream),
+                }),
+            ))
+        })
+        .collect::<crate::error::Result<Vec<_>>>()?;
+    let mut chunks = references
+        .iter()
+        .enumerate()
+        .flat_map(|(index, (_, reference))| {
+            (0..reference.len).step_by(BUFFER_SIZE).map(move |offset| {
+                let size = BUFFER_SIZE.min(reference.len - offset);
+                (index, offset, size, (*reference).clone())
+            })
+        });
+
+    let result = std::thread::scope(|scope| -> crate::error::Result<()> {
+        let (request_sender, request_recv) = std::sync::mpsc::channel();
+        let (response_sender, response_recv) = std::sync::mpsc::channel::<ResolveResponse<'_>>();
+        let worker = scope.spawn(|| resolver.start_resolving(request_recv, response_sender));
+        let result = (|| -> crate::error::Result<()> {
+            let mut pending = vec![None; BUFFER_COUNT];
+            let mut enqueue = |id, dst, pending: &mut Vec<Option<usize>>| {
+                let Some((index, offset, size, reference)) = chunks.next() else {
+                    return Ok(false);
+                };
+                pending[id] = Some(index);
+                request_sender
+                    .send(ResolveRequest {
+                        id,
+                        dst,
+                        const_ref: ConstantReference::FileRef(reference),
+                        offset,
+                        size,
+                    })
+                    .map_err(|_| {
+                        graph_build_error(std::io::Error::other("Weight resolver disconnected"))
+                    })?;
+                Ok::<_, Error>(true)
+            };
+            let mut in_flight = 0;
+            for (id, dst) in staging.iter().enumerate() {
+                if enqueue(id, Arc::clone(dst), &mut pending)? {
+                    in_flight += 1;
+                }
+            }
+            while in_flight != 0 {
+                let response = response_recv.recv().map_err(graph_build_error)?;
+                response.result?;
+                let index = pending[response.id]
+                    .take()
+                    .expect("response belongs to an outstanding request");
+                let TrtxTensorStorage::TrtxTensor(tensor) = &mut uploaded[index].1 else {
+                    unreachable!("weight uploads allocate CUDA tensors");
+                };
+                {
+                    let source = response.dst.read().map_err(|_| {
+                        graph_build_error(std::io::Error::other("Weight staging lock poisoned"))
+                    })?;
+                    let mut destination = tensor
+                        .memory
+                        .slice_mut(response.offset..response.offset + response.size);
+                    stream
+                        .memcpy_htod(&source[..response.size], &mut destination)
+                        .map_err(graph_build_error)?;
+                }
+                let completion = &completions[response.id];
+                completion.record(&stream).map_err(graph_build_error)?;
+                // The resolver can overwrite this slice only once CUDA has consumed it.
+                completion.synchronize().map_err(graph_build_error)?;
+                if !enqueue(response.id, response.dst, &mut pending)? {
+                    in_flight -= 1;
+                }
+            }
+            Ok(())
+        })();
+        // Disconnect even on upload failure, then join before releasing staging slices.
+        drop(request_sender);
+        resolver.cancel()?;
+        let worker_result = worker.join().map_err(|_| {
+            graph_build_error(std::io::Error::other("Weight resolver worker panicked"))
+        })?;
+        result?;
+        worker_result
+    });
+    resolver.finish()?;
+    result?;
+    upload.0.synchronize().map_err(graph_build_error)?;
+    Ok(uploaded)
 }
 
 #[derive(Debug)]
@@ -563,12 +760,23 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
         // influence the engine's outputs.
         let unused_constants = TrtxConverter::unused_constant_operand_ids(&graph);
 
-        // Baked tensor constants need their bytes during network construction.
+        // TODO: resolve in a backend generic path?
+        // non_refittable_constants need to be resolved even when doing weightless builds
         for &id in &non_refittable_constants {
             let Some(reference) = graph.constant_operand_ids_to_handles.get(&id) else {
                 continue;
             };
             let data = match reference {
+                crate::graph::ConstantReference::FileRef(file_ref) => {
+                    use std::io::{Read, Seek, SeekFrom};
+                    let mut file =
+                        std::fs::File::open(&file_ref.path).map_err(graph_build_error)?;
+                    file.seek(SeekFrom::Start(file_ref.offset as u64))
+                        .map_err(graph_build_error)?;
+                    let mut data = vec![0; file_ref.len];
+                    file.read_exact(&mut data).map_err(graph_build_error)?;
+                    data
+                }
                 crate::graph::ConstantReference::TensorId(tensor_ref) => {
                     let tensors = self.tensors.read().unwrap();
                     let tensor = tensors.get(tensor_ref.id as usize).ok_or_else(|| {
@@ -640,44 +848,84 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
             hash_key = Some(key);
         }
 
-        if engine_bytes.is_none() {
-            if self.fail_on_cache_miss && self.caching_enabled {
-                return Err(TrtxError::TrtxEngineCacheMiss {
-                    cache_key: hash_key,
-                }
-                .into());
-            }
-            let mut network = self
-                .network
-                .lock()
-                .unwrap()
-                .take()
-                .expect("Frontend API should prevent TrtxBuilder::build to be called twice");
-            TrtxConverter::build_network_with_placeholders(&graph, &mut network)?;
-            for constant_id in graph.constant_operand_ids_to_handles.keys() {
-                if !non_refittable_constants.contains(constant_id)
-                    && !unused_constants.contains(constant_id)
-                {
-                    network.mark_weights_refittable(&format!("{constant_id}"))?;
-                }
-            }
+        let (engine_sender, engine_receiver) = std::sync::mpsc::sync_channel(1);
+        let (upload_sender, upload_receiver) = std::sync::mpsc::sync_channel(1);
 
-            let host_mem = self
-                .builder
-                .lock()
-                .unwrap()
-                .build_serialized_network(&mut network, &mut self.config.lock().unwrap())
-                .map_err(graph_build_error)?;
-            if let Ok(cache) = ENGINE_CACHE.as_ref()
-                && let Some(key) = hash_key
-                && let Err(error) = cache.set(&key, &host_mem)
-            {
-                warn!("Failed to write engine to cache: {error}");
+        // could consider rayon::scope for using rayon's thread pool if we were to use rayon elsewhere
+
+        // create a thread scope to build and load weights in parallel
+        // currently trtx-specific, but resolving unresolved constants could also move into generic
+        // part when more backends support weightless building. This way .webnn-parsing and
+        // .safetensor loading could happen in parallel
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let result = (|| -> crate::error::Result<HostMemoryOrVec<'_>> {
+                    if engine_bytes.is_none() {
+                        if self.fail_on_cache_miss && self.caching_enabled {
+                            return Err(TrtxError::TrtxEngineCacheMiss {
+                                cache_key: hash_key,
+                            }
+                            .into());
+                        }
+                        let mut network = self.network.lock().unwrap().take().expect(
+                            "Frontend API should prevent TrtxBuilder::build to be called twice",
+                        );
+                        TrtxConverter::build_network_with_placeholders(&graph, &mut network)?;
+                        for constant_id in graph.constant_operand_ids_to_handles.keys() {
+                            if !non_refittable_constants.contains(constant_id)
+                                && !unused_constants.contains(constant_id)
+                            {
+                                network.mark_weights_refittable(&format!("{constant_id}"))?;
+                            }
+                        }
+
+                        let host_mem = self
+                            .builder
+                            .lock()
+                            .unwrap()
+                            .build_serialized_network(
+                                &mut network,
+                                &mut self.config.lock().unwrap(),
+                            )
+                            .map_err(graph_build_error)?;
+                        if let Ok(cache) = ENGINE_CACHE.as_ref()
+                            && let Some(key) = hash_key
+                            && let Err(error) = cache.set(&key, &host_mem)
+                        {
+                            warn!("Failed to write engine to cache: {error}");
+                        }
+                        engine_bytes = Some(host_mem.into());
+                    }
+
+                    Ok(engine_bytes.expect("already got cached engine or tried building engine"))
+                })();
+                let _ = engine_sender.send(result);
+            });
+
+            //scope.spawn(|| { // do in main thread for now
+            let result = upload_resolved_constants(&self.cuda_context, &graph, &unused_constants);
+            let _ = upload_sender.send(result);
+            //});
+        });
+
+        let engine_bytes = engine_receiver.recv().map_err(graph_build_error)??;
+        let uploaded_tensors = upload_receiver.recv().map_err(graph_build_error)??;
+        let mut uploaded_tensor_ids = HashSet::new();
+        if !uploaded_tensors.is_empty() {
+            let mut tensors = self.tensors.write().unwrap();
+            for (constant_id, tensor) in uploaded_tensors {
+                let tensor_id = tensors.len() as u64;
+                tensors.push(tensor);
+                uploaded_tensor_ids.insert(tensor_id);
+                graph.constant_operand_ids_to_handles.insert(
+                    constant_id,
+                    crate::graph::ConstantReference::TensorId(crate::graph::TensorId {
+                        id: tensor_id,
+                        label: None,
+                    }),
+                );
             }
-            engine_bytes = Some(host_mem.into());
         }
-        let engine_bytes =
-            engine_bytes.expect("already got cached engine or tried building engine");
 
         self.cuda_context.bind_to_thread()?;
         let mut engine = self
@@ -818,6 +1066,16 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
                         message: format!("Could not unset refit weight {name}"),
                     }
                     .into());
+                }
+            }
+            // Release only internal file-upload buffers; caller-owned tensors remain usable.
+            let mut tensors = self.tensors.write().unwrap();
+            for name in &group {
+                let id: u32 = name.parse().map_err(graph_build_error)?;
+                if let Some(tensor_ref) = graph.constant_operand_ids_to_handles[&id].as_tensor_id()
+                    && uploaded_tensor_ids.remove(&tensor_ref.id)
+                {
+                    tensors[tensor_ref.id as usize] = TrtxTensorStorage::Destroyed;
                 }
             }
             drop(source_buffers);

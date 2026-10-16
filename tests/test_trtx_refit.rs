@@ -1,5 +1,6 @@
 #![cfg(feature = "trtx-runtime")]
 
+use rustnn::graph::{ConstantReference, FileRef};
 use rustnn::mlcontext::{
     Backend, MLContext, MLContextOptions, MLNamedOperands, MLNamedTensors, MLOperandDescriptor,
     MLPowerPreference, MLTensorDescriptor, RustNNOptions,
@@ -68,4 +69,55 @@ fn refit_gpu_and_inline_weights_across_cached_builds() {
         context.read_tensor(&weights, &mut source).unwrap();
         assert_eq!(source, values, "refitting must retain caller-owned tensors");
     }
+}
+
+#[test]
+fn refit_file_weights() {
+    let mut context = context();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("weights.bin");
+    let values = [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0];
+    std::fs::write(&path, bytemuck::cast_slice(&values)).unwrap();
+    let ast = webnn_graph::parser::parse_wg_text(
+        r#"
+        webnn_graph "file_refit" v1 {
+            inputs { x: f32[1, 2]; }
+            consts { w: f32[2, 2] @weights("w"); b: f32[1, 2] @weights("b"); }
+            nodes {
+            product = matmul(x, w);
+            sum = add(product, b);
+            }
+            outputs { sum; }
+        }
+    "#,
+    )
+    .unwrap();
+    let mut info = rustnn::webnn_json::from_graph_json(&ast).unwrap();
+    for (id, reference) in &mut info.constant_operand_ids_to_handles {
+        let name = info.operands[*id as usize].name.as_deref().unwrap();
+        let (offset, len) = if name == "w" { (0, 16) } else { (16, 8) };
+        *reference = ConstantReference::FileRef(FileRef {
+            path: path.clone(),
+            offset,
+            len,
+            label: None,
+        });
+    }
+    let mut graph = context.rustnn_build_graph(info).unwrap();
+    let mut desc = MLTensorDescriptor::new(MLOperandDataType::Float32, vec![1, 2]);
+    desc.set_readable(true);
+    desc.set_writable(true);
+    let input = context.create_tensor(&desc).unwrap();
+    let output = context.create_tensor(&desc).unwrap();
+    context.write_tensor(&input, &[1.0f32, 2.0]).unwrap();
+    context
+        .dispatch(
+            &mut graph,
+            &MLNamedTensors::from([("x", &input)]),
+            &MLNamedTensors::from([("sum", &output)]),
+        )
+        .unwrap();
+    let mut actual = [0.0f32; 2];
+    context.read_tensor(&output, &mut actual).unwrap();
+    assert_eq!(actual, [12.0, 16.0]);
 }

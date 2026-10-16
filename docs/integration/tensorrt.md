@@ -5,7 +5,7 @@ The `trtx` backend runs WebNN graphs on NVIDIA RTX GPUs through
 [trtx](https://github.com/rustnn/trtx-rs) crate. Graphs are lowered directly into a TensorRT
 network by `src/converters/trtx.rs` (with `trtx_gru.rs`, `trtx_lstm.rs` and `trtx_rnn.rs` for the
 recurrent operations); there is no ONNX intermediate. The backend itself is
-`src/backends/trtx.rs`.
+`src/backends/trtx.rs`; `src/weight_resolvers.rs` reads file-backed weight ranges into backend-owned staging buffers.
 
 ## Features
 
@@ -56,8 +56,11 @@ devices found and `Backend selected: Trtx { cuda_device_idx: 0 }`.
    Loading a cached engine skips the build entirely. Baked constant values are included in
    the cache key. Refitting seeds one weight and supplies its missing dependencies until
    the group is complete, then commits that group and unsets its source pointers. Refit
-   sources reside on the GPU; temporary inline uploads are released after the group commits.
+   sources reside on the GPU; temporary uploads are released after the group commits.
    Caller-owned tensors remain usable.
+   With deferred graph loading, call `GraphInfo::resolve_safetensor_references`
+   before building. TensorRT can upload those file-backed refit weights while
+   it builds the engine.
 4. Tensors are CUDA device buffers. `dispatch` binds them by name, captures a CUDA graph per
    distinct binding set and replays it on later calls. `write_tensor` synchronizes the stream
    before it returns.

@@ -10,7 +10,7 @@ use crate::backend_selection::Backend;
 use std::path::PathBuf;
 
 use crate::{
-    Operand, Operation,
+    Operand, OperandDescriptor, Operation,
     backends::caching::CacheError,
     graph::ConstantReference,
     graph::DataType,
@@ -169,6 +169,11 @@ pub enum GraphBuilderError {
         id: u32,
         constant_ref: ConstantReference,
     },
+
+    #[error(
+        "Requested memory for dynamically size constant. Dynamically shaped constants are invalid! id={id} descritpor={desc:?}"
+    )]
+    RequestedConstantDataForDynamicallyShapedConstant { id: u32, desc: OperandDescriptor },
 
     /// Failed to build: requested MLGraphBuilder.build with an empty output map.
     #[error("Failed to build: requested MLGraphBuilder.build with an empty output map")]

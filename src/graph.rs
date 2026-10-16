@@ -130,6 +130,50 @@ pub fn unpack_int4(data: &[u8], element_count: usize) -> Vec<i32> {
     out
 }
 
+/// Backend-owned staging memory, shared with a weight resolver until completion.
+#[cfg(feature = "trtx-runtime")]
+pub(crate) type HostSlice<'backend> = std::sync::Arc<std::sync::RwLock<&'backend mut [u8]>>;
+
+/// Resolve a subrange of the referenced constant into the start of `dst`.
+#[cfg(feature = "trtx-runtime")]
+pub(crate) struct ResolveRequest<'backend> {
+    pub(crate) id: usize,
+    pub(crate) dst: HostSlice<'backend>,
+    pub(crate) const_ref: ConstantReference,
+    /// Byte offset relative to the start of `const_ref`.
+    pub(crate) offset: usize,
+    /// Number of bytes to resolve.
+    pub(crate) size: usize,
+}
+
+/// Returns ownership of a request's staging slice, including on read failure.
+#[cfg(feature = "trtx-runtime")]
+pub(crate) struct ResolveResponse<'backend> {
+    pub(crate) id: usize,
+    pub(crate) dst: HostSlice<'backend>,
+    /// Requested byte offset relative to the constant's start.
+    pub(crate) offset: usize,
+    /// Requested byte count; valid data only when `result` is `Ok`.
+    pub(crate) size: usize,
+    pub(crate) result: crate::error::Result<()>,
+}
+
+#[cfg(feature = "trtx-runtime")]
+pub(crate) trait ResolveWeights<'backend>: Send + Sync + std::fmt::Debug + Sized {
+    /// Creates a resolver without opening any sources.
+    fn new() -> crate::error::Result<Self>;
+    /// Runs on the caller's worker thread until cancellation or request disconnection.
+    fn start_resolving(
+        &self,
+        request_recv: std::sync::mpsc::Receiver<ResolveRequest<'backend>>,
+        response_sender: std::sync::mpsc::Sender<ResolveResponse<'backend>>,
+    ) -> crate::error::Result<()>;
+    /// Stops accepting requests; an in-progress read is allowed to finish.
+    fn cancel(&self) -> crate::error::Result<()>;
+    /// Releases sources after the caller has joined the resolving worker.
+    fn finish(&mut self) -> crate::error::Result<()>;
+}
+
 /// Packs signed 4-bit values (clamped to `-8..=7`) into nibbles; see [`unpack_int4`] for the layout.
 pub fn pack_int4(values: &[i32]) -> Vec<u8> {
     let byte_len = DataType::Int4
