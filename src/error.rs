@@ -437,6 +437,14 @@ pub enum Error {
     #[error("Cannot read from non-readable tensor: {tensor:#?}")]
     ReadToNonReadableTensor { tensor: MLTensor },
 
+    /// The tensor has released its backend storage.
+    #[error("Tensor has been destroyed: {tensor:#?}")]
+    TensorDestroyed { tensor: MLTensor },
+
+    /// The tensor belongs to a different context.
+    #[error("Tensor belongs to a different MLContext: {tensor:#?}")]
+    TensorContextMismatch { tensor: MLTensor },
+
     /// Failed to dispatch graph: `source`.
     #[error("Failed to dispatch graph: {source}")]
     GraphDispatchError {

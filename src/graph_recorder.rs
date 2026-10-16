@@ -22,6 +22,10 @@ impl GraphRecorder {
         Self::default()
     }
 
+    pub(crate) fn graph_mut(&mut self) -> &mut GraphInfo {
+        &mut self.graph
+    }
+
     pub(crate) fn graph(&self) -> &GraphInfo {
         &self.graph
     }
