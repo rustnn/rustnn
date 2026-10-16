@@ -173,12 +173,10 @@ impl TrtxConverter {
     /// Get constant data as bytes
     fn get_constant_data(graph: &GraphInfo, operand_id: u32) -> Result<&[u8], GraphError> {
         graph
-            .constant_operand_ids_to_handles
-            .get(&operand_id)
-            .map(|constant_data| constant_data.data.as_slice())
-            .ok_or_else(|| GraphError::ConversionFailed {
+            .constant_data(operand_id)
+            .map_err(|e| GraphError::ConversionFailed {
                 format: "trtx".to_string(),
-                reason: format!("Operand {} is not a constant", operand_id),
+                reason: e.to_string(),
             })
     }
 
