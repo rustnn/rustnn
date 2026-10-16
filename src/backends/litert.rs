@@ -630,7 +630,14 @@ fn modify_graph_for_nhwc(
             crate::graph::Dimension::Static(c),
         ];
         if operand.kind == crate::graph::OperandKind::Constant {
-            if let Some(cd) = graph.constant_operand_ids_to_handles.get_mut(&id) {
+            if let Some(cd) = graph
+                .constant_operand_ids_to_handles
+                .get_mut(&id)
+                .and_then(|c| match c {
+                    crate::graph::ConstantReference::OwnedData(data) => Some(data),
+                    _ => None,
+                })
+            {
                 let esz = cd.data.len() / ((n * c * h * w) as usize);
                 if esz > 0
                     && esz * (n as usize) * (c as usize) * (h as usize) * (w as usize)
@@ -957,7 +964,14 @@ fn emulate_float16(graph: &mut GraphInfo) -> bool {
             continue;
         }
         operand.descriptor.data_type = crate::graph::DataType::Float32;
-        if let Some(constant) = graph.constant_operand_ids_to_handles.get_mut(&(id as u32)) {
+        if let Some(constant) = graph
+            .constant_operand_ids_to_handles
+            .get_mut(&(id as u32))
+            .and_then(|c| match c {
+                crate::graph::ConstantReference::OwnedData(data) => Some(data),
+                _ => None,
+            })
+        {
             constant.data = fp16_to_f32(&constant.data);
         }
     }
