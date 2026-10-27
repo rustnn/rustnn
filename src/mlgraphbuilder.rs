@@ -8,6 +8,10 @@
 //! required operands and arguments; optional operand fields use [`crate::operator_options::OperandIndex`].
 //! Shape inference runs when an operation is recorded, so shape errors surface immediately as
 //! [`GraphBuilderError::ShapeInferenceError`].
+//! Allowed operand types and `SameAs` relationships are checked centrally; violations
+//! return [`GraphBuilderError::AllowedDataTypes`]. The context's
+//! [`crate::mlcontextoptions::MLContextOptions::with_rustnn_bypass_allowed_data_types_checks`]
+//! setting skips these type checks with warnings, while preserving shape validation.
 //!
 //! [`MLGraphBuilder::new`] binds the builder to an [`MLContext`] and [`MLGraphBuilder::build`]
 //! compiles for that context's backend. [`MLGraphBuilder::new_uncompiled`] records a graph
@@ -1578,6 +1582,9 @@ fn infer_descriptors_unchecked(
 pub(crate) fn infer_operation_descriptors(
     operation: &Operation,
     graph: &GraphInfo,
+    bypass_allowed_data_types_checks: bool,
+    allow_int4_uint4: bool,
+    backend_op_support_limits: Option<&crate::limits::MLOpSupportLimits>,
 ) -> Result<Vec<OperandDescriptor>> {
     let descriptors = infer_descriptors_unchecked(operation, graph)?;
     let expected = operation.output_operands().len();
@@ -1589,6 +1596,15 @@ pub(crate) fn infer_operation_descriptors(
                 descriptors.len()
             ),
         });
+    }
+    if let Some(limits) = backend_op_support_limits {
+        crate::operation_type_support::check_backend_data_types(
+            operation,
+            graph,
+            &descriptors,
+            limits,
+            allow_int4_uint4,
+        )?;
     }
     Ok(descriptors)
 }
@@ -2197,10 +2213,18 @@ impl<'context, 'builder> MLGraphBuilder<'context, 'builder> {
     where
         'context: 'builder,
     {
+        let recorder = GraphRecorder::new()
+            .with_bypass_allowed_data_types_checks(context.bypass_allowed_data_types_checks)
+            .with_allow_int4_uint4(context.allow_int4_uint4)
+            .with_backend_op_support_limits(context.op_support_limits());
         let backend = context.backend.create_builder()?;
         Ok(Self {
             backend,
-            recorder: Some(GraphRecorder::new()),
+            recorder: Some(
+                GraphRecorder::new()
+                    .with_bypass_allowed_data_types_checks(context.bypass_allowed_data_types_checks)
+                    .with_allow_int4_uint4(context.allow_int4_uint4),
+            ),
         })
     }
 
