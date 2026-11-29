@@ -123,27 +123,26 @@ WATCHOS_DEPLOYMENT_TARGET=11.0 CFLAGS_aarch64_apple_watchos=-DCFG_TARGET_OS_ios 
   session (the packaged app declares the `mindfulness` background mode for it), so a run
   continues with the screen off. The watch still has to be unlocked and awake at launch.
 
-The full model runs on an Apple Watch Series 10 at about 20 tokens per second and returns the
-Mac's tokens. Its memory is tight. A watch app was granted 299 MiB when measured on
-2026-10-30, and the run peaks at 292 MiB:
+The full model runs on an Apple Watch Series 10 at 14 to 20 tokens per second over four runs
+and returns the Mac's tokens. A watch app was granted 299 MiB when measured on 2026-10-30. The
+run peaks at 178 to 179 MiB (2 runs, 2026-11-17):
 
 | Phase, physical footprint | Apple Watch Series 10 | M4 Max |
 |---|---|---|
-| Peak while the graph loads | 292 MiB | 304 MiB |
-| After the graph is loaded | 154 MiB | 304 MiB |
-| Peak during the build | below the load peak | 486 MiB |
-| While decoding | 29 MiB | 179 MiB |
+| Peak while the graph loads | 158 MiB | 174 MiB |
+| After the graph is loaded | 154 MiB | 174 MiB |
+| Peak during the build | 178 to 179 MiB | 341 MiB |
+| While decoding | 29 to 30 MiB | 182 MiB |
 
-The bundle holds 142 MB of weights. In these runs the load peak was the `.webnn` loader holding
-the weights file and the per-tensor constants at the same moment. The loader now reads the
-weights one tensor at a time, so the file is no longer in memory next to the constants; the
-table predates that change and has not been measured again. The build no longer adds to it: the
-CoreML backend converts a large graph in place and assembles its weight blob in a temporary
-file ([converter notes](../development/converters.md)). Core ML maps its weights file, which
-is why decoding needs 29 MiB. macOS and iOS keep freed heap pages in the process, so their
-later figures stay high; watchOS returns them. One of three full-model runs on the watch
-ended without a receipt, which the 7 MiB of headroom would explain. The per-tensor loader is
-the change meant to widen that headroom.
+The bundle holds 142 MB of weights. The `.webnn` loader reads them one tensor at a time (the
+SafeTensors header, then each tensor's span), so loading holds the constants and one tensor,
+not the whole file next to them. Before that change the load was the peak of the run, 292 MiB
+on the watch and 7 MiB under the grant, and one of three full-model runs ended without a
+receipt. The build adds about 24 MiB on the watch: the CoreML backend converts a large graph in
+place and assembles its weight blob in a temporary file
+([converter notes](../development/converters.md)). Core ML maps its weights file, which is why
+decoding needs 29 MiB. macOS and iOS keep freed heap pages in the process, so their later
+figures stay high; watchOS returns them.
 
 ## Reference runs
 

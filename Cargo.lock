@@ -5512,11 +5512,10 @@ dependencies = [
 [[package]]
 name = "webnn-graph"
 version = "0.4.0"
-source = "git+https://github.com/rebeckerspecialties/webnn-graph?rev=1b6a13f#1b6a13fdf39c4924719172abf04609fbfdc395a7"
+source = "git+https://github.com/rebeckerspecialties/webnn-graph?rev=a4472a9#a4472a97a71839e4aae35bf957010dec7a7966c7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "clap",
  "half",
  "pest",
  "pest_derive",
