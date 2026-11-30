@@ -231,6 +231,38 @@ fn discover_devices(
     }
 }
 
+/// Why `backend` is not in [`Backend::compiled`], naming the Cargo feature to enable. CoreML
+/// also needs an Apple target, and on watchOS, which has no Core ML model compiler, the
+/// `coreml-export` feature as well.
+fn compile_time_disabled_reason(backend: Backend, apple: bool, watchos: bool) -> String {
+    let name = backend.as_ref();
+    let feature = match backend {
+        Backend::Onnx => "onnx-runtime",
+        Backend::Trtx => "trtx-runtime",
+        Backend::Coreml if !apple => {
+            return format!("{name} is compile-time disabled: it needs an Apple target");
+        }
+        Backend::Coreml if watchos && cfg!(feature = "coreml-runtime") => {
+            return format!(
+                "{name} is compile-time disabled on watchOS without the `coreml-export` feature: \
+                 watchOS has no Core ML model compiler, so graphs are written by the pure-Rust \
+                 exporter"
+            );
+        }
+        Backend::Coreml if watchos => {
+            return format!(
+                "{name} is compile-time disabled on this target; enable the `coreml-runtime` \
+                 and `coreml-export` features"
+            );
+        }
+        Backend::Coreml => "coreml-runtime",
+        Backend::Litert => "litert-runtime",
+        Backend::Cann => "cann-runtime",
+        Backend::BurnCpu => "burn-cpu-runtime",
+    };
+    format!("{name} is compile-time disabled on this target; enable the `{feature}` feature")
+}
+
 fn selection_failure_reason(
     options: &MLContextOptions,
     mut failures: Vec<(Backend, Error)>,
@@ -238,9 +270,10 @@ fn selection_failure_reason(
     if let Some(backend) = options.backend_hint
         && !Backend::compiled().contains(&backend)
     {
-        return format!(
-            "{} is compile-time disabled on this target",
-            backend.as_ref()
+        return compile_time_disabled_reason(
+            backend,
+            cfg!(target_vendor = "apple"),
+            cfg!(target_os = "watchos"),
         )
         .into();
     }
@@ -483,4 +516,34 @@ pub(crate) fn select_backend(options: &MLContextOptions) -> Result<BackendDevice
 
 pub(crate) fn select_backend_by_gpu(_gpu_device: &GpuDevice) -> Result<BackendDevice> {
     todo!()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_compiled_out_backend_names_its_feature() {
+        for (backend, feature) in [
+            (Backend::Onnx, "`onnx-runtime`"),
+            (Backend::Trtx, "`trtx-runtime`"),
+            (Backend::Coreml, "`coreml-runtime`"),
+            (Backend::Litert, "`litert-runtime`"),
+            (Backend::Cann, "`cann-runtime`"),
+            (Backend::BurnCpu, "`burn-cpu-runtime`"),
+        ] {
+            let reason = compile_time_disabled_reason(backend, true, false);
+            assert!(reason.starts_with(backend.as_ref()), "{reason}");
+            assert!(reason.contains("compile-time disabled"), "{reason}");
+            assert!(reason.contains(feature), "{reason}");
+        }
+    }
+
+    #[test]
+    fn coreml_names_the_apple_target_and_the_watchos_export_feature() {
+        let reason = compile_time_disabled_reason(Backend::Coreml, false, false);
+        assert!(reason.contains("Apple target"), "{reason}");
+        let reason = compile_time_disabled_reason(Backend::Coreml, true, true);
+        assert!(reason.contains("`coreml-export`"), "{reason}");
+    }
 }

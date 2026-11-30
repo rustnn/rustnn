@@ -14,7 +14,6 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 use std::ops::Deref;
-use std::rc::Rc;
 use std::sync::LazyLock;
 
 use cudarc::driver::CudaSlice;
@@ -683,7 +682,7 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
                 .map_err(|e| crate::error::Error::GraphBuildError { source: e.into() })?;
         }
         let exec = engine
-            .create_execution_context_with_config(Rc::new(runtime_config))
+            .create_execution_context_with_config(Arc::new(runtime_config))
             .map_err(|e| crate::error::Error::GraphBuildError { source: e.into() })?;
 
         MLGraph::new(
@@ -1041,7 +1040,7 @@ mod tests {
 
     #[test]
     fn test_context_creation() {
-        let _ = pretty_env_logger::try_init();
+        crate::instrumentation::test_support::init_subscriber();
         use crate::{backends::trtx::TrtxContext, mlcontext::ListDevices};
         let devices = TrtxContext::list_devices();
         let context = if let [first, ..] = devices.as_slice() {
@@ -1055,7 +1054,7 @@ mod tests {
 
     #[test]
     fn test_builder() {
-        let _ = pretty_env_logger::try_init();
+        crate::instrumentation::test_support::init_subscriber();
         let devices = TrtxContext::list_devices();
         let mut context = if let [first, ..] = devices.as_slice() {
             TrtxContext::new(*first.as_trtx_device().unwrap(), None).unwrap()
@@ -1068,7 +1067,7 @@ mod tests {
 
     #[test]
     fn test_create_tensors() {
-        let _ = pretty_env_logger::try_init();
+        crate::instrumentation::test_support::init_subscriber();
         let devices = TrtxContext::list_devices();
         let mut context = if let [first, ..] = devices.as_slice() {
             TrtxContext::new(*first.as_trtx_device().unwrap(), None).unwrap()
@@ -1098,7 +1097,7 @@ mod tests {
     #[test]
     #[should_panic = "assertion failed: dst.len() >= src.len()"]
     fn test_write_too_large_tensor() {
-        let _ = pretty_env_logger::try_init();
+        crate::instrumentation::test_support::init_subscriber();
         let devices = TrtxContext::list_devices();
         let mut context = if let [first, ..] = devices.as_slice() {
             TrtxContext::new(*first.as_trtx_device().unwrap(), None).unwrap()
