@@ -4943,9 +4943,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.0"
+version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0c168a474b95bfecfe908a65d4bdffc523144b649a74c09c286afb35d53e0bc"
+checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
 dependencies = [
  "bytes",
  "libc",
@@ -5124,9 +5124,9 @@ dependencies = [
 
 [[package]]
 name = "trtx"
-version = "0.9.1+rtx1.7"
+version = "0.10.0+rtx1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "345f47d356314a6de8d5b9f7c4b37ac2d1a72a460a93344c56778a73c9b52eaf"
+checksum = "749b3807b3388f0b87b76364aa71cec489d86b4879dadab581499e522fdd7df9"
 dependencies = [
  "autocxx",
  "cxx",
@@ -5138,9 +5138,9 @@ dependencies = [
 
 [[package]]
 name = "trtx-sys"
-version = "0.9.1+rtx1.7"
+version = "0.10.0+rtx1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5480ee056292951daa1bc74532162d6cb75190f091e45d7d97c0c356916ae171"
+checksum = "1b7731485ebe69f81b807fb0da632d708f4c2613fc0f17538517c3395ebc6ef3"
 dependencies = [
  "autocxx",
  "autocxx-build",
