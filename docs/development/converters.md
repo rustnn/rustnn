@@ -292,6 +292,9 @@ Rules that hold for every converter:
 - A zero padding emits no `PAD` node.
 - A softmax whose output the rewrite relaid is written into its declared layout by a single
   transpose.
+- A rank-changing reshape of a relaid operand restores the WebNN order with one `TRANSPOSE`
+  (NHWC to NCHW before the flatten). A reshape whose input is already a graph transpose's
+  output is left alone: the rewrite folds the relayout into that transpose.
 - The converter rejects unsupported operation/data-type combinations; the runtime can impose
   further kernel restrictions. See the shared
   [LiteRT guide](https://rustnn.github.io/rustnn/integration/litert/) and generated support report
