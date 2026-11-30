@@ -6364,7 +6364,10 @@ fn build_spatial_inputs<'a>(
         _ => None,
     };
     if let Some((padding, _is_pool)) = pad_opts {
-        if padding.len() >= 4 {
+        // A zero padding is a no-op. Emitting the PAD anyway inserts a node between the
+        // producer and the convolution, which delegate partitioners handle poorly (and the
+        // node is dead weight in every model).
+        if padding.len() >= 4 && padding.iter().any(|&p| p != 0) {
             // WebNN padding order is (beginH, endH, beginW, endW); the PAD op
             // takes a (begin, end) pair per axis of the NHWC operand.
             let (bh, eh, bw, ew) = (
@@ -8227,6 +8230,69 @@ mod tests {
     #[test]
     fn test_reshape() {
         convert_ok(&make_unary("reshape", vec![2, 3]));
+    }
+
+    fn conv2d_padding_graph(padding: Vec<u32>, out_shape: &[u32]) -> GraphInfo {
+        let desc = |shape: &[u32]| OperandDescriptor {
+            data_type: DataType::Float32,
+            shape: s(shape),
+            pending_permutation: vec![],
+        };
+        GraphInfo {
+            operands: vec![
+                Operand {
+                    kind: OperandKind::Input,
+                    descriptor: desc(&[1, 1, 4, 4]),
+                    name: Some("x".into()),
+                },
+                Operand {
+                    kind: OperandKind::Input,
+                    descriptor: desc(&[1, 1, 3, 3]),
+                    name: Some("filter".into()),
+                },
+                Operand {
+                    kind: OperandKind::Output,
+                    descriptor: desc(out_shape),
+                    name: Some("y".into()),
+                },
+            ],
+            input_operands: vec![0, 1],
+            output_operands: vec![2],
+            operations: vec![Operation::Conv2d {
+                input: 0,
+                filter: 1,
+                options: Some(crate::operator_options::MLConv2dOptions {
+                    padding,
+                    ..Default::default()
+                }),
+                outputs: vec![2],
+            }],
+            constant_operand_ids_to_handles: HashMap::new(),
+            quantized: false,
+        }
+    }
+
+    fn count_builtin_ops(graph: &GraphInfo, wanted: tflite::BuiltinOperator) -> usize {
+        let bytes = convert_ok(graph);
+        let model = tflite::root_as_model(&bytes).expect("valid TFLite model");
+        let subgraph = model.subgraphs().expect("subgraph").get(0);
+        let codes = model.operator_codes().expect("operator codes");
+        subgraph
+            .operators()
+            .expect("operators")
+            .iter()
+            .filter(|op| codes.get(op.opcode_index() as usize).builtin_code() == wanted)
+            .count()
+    }
+
+    #[test]
+    fn zero_padding_emits_no_pad_node() {
+        // A zero padding is a no-op: the PAD node is dead weight and upsets delegates.
+        let graph = conv2d_padding_graph(vec![0, 0, 0, 0], &[1, 1, 2, 2]);
+        assert_eq!(count_builtin_ops(&graph, tflite::BuiltinOperator::PAD), 0);
+        // A nonzero padding still needs the PAD node.
+        let graph = conv2d_padding_graph(vec![1, 1, 1, 1], &[1, 1, 4, 4]);
+        assert_eq!(count_builtin_ops(&graph, tflite::BuiltinOperator::PAD), 1);
     }
 
     #[test]
