@@ -30,7 +30,7 @@
 //!
 //! Lowered literally, CoreML evaluates the chain when it compiles or loads the model and
 //! keeps a float copy of every weight. This prepass, which runs after
-//! [`super::coreml_constant_fold`] on the same copy of the [`GraphInfo`], replaces each
+//! [`super::coreml_constant_fold`] on the same [`GraphInfo`], replaces each
 //! such chain by one `dequantizeLinear(q, scale [n', g'], zeroPoint [n', g'])` over
 //! constants and tells the lowering, through [`BlockwiseConstants`], to emit it as MIL
 //! `constexpr_blockwise_shift_scale` (iOS 18 operation set). The stored bytes stay int8 or
