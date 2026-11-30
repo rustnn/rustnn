@@ -30,7 +30,8 @@ delegate does not support.
 1. Operands that carry NCHW semantics (convolution, pooling, normalization inputs and filters)
    are transposed to NHWC in the flatbuffer; `is_spatial_op` and the `transpose_*_to_ohwi`
    helpers in `src/backends/litert.rs` define the mapping, and the backend transposes filter
-   data and boundary tensors at run time.
+   data and boundary tensors at run time. A softmax output the rewrite relaid is bracketed by
+   a single `TRANSPOSE` so the declared layout stays consistent.
 2. Comparison and logical results are produced as TFLite `BOOL` tensors and converted to
    `uint8` at the graph boundary.
 3. `MLGraphBuilder::build` creates the compiled model once; `dispatch` copies tensors into

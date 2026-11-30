@@ -289,6 +289,8 @@ Rules that hold for every converter:
 
 - Spatial operations are NHWC. `is_spatial_op` marks operands whose layout changes; filters are
   transposed to OHWI and boundary tensors are transposed by the backend at run time.
+- A softmax whose output the rewrite relaid is written into its declared layout by a single
+  transpose.
 - The converter rejects unsupported operation/data-type combinations; the runtime can impose
   further kernel restrictions. See the shared
   [LiteRT guide](https://rustnn.github.io/rustnn/integration/litert/) and generated support report
