@@ -6766,13 +6766,14 @@ fn parse_mlnumber(value: Option<&serde_json::Value>) -> Option<f64> {
     }
 }
 
+/// Concrete TFLite dimensions for a WebNN shape: dynamic dimensions use their `max_size`.
+///
+/// TFLite multiplies dims to count elements and the backend cannot resize tensors, so a `-1`
+/// would make the count wrong and a reshape to the max-sized target would fail to prepare.
 fn dimensions_to_i32(shape: &[Dimension]) -> Vec<i32> {
     shape
         .iter()
-        .map(|d| match d {
-            Dimension::Static(n) => *n as i32,
-            Dimension::Dynamic(_) => -1,
-        })
+        .map(|d| d.get_static_or_max_size() as i32)
         .collect()
 }
 
@@ -8165,6 +8166,26 @@ mod tests {
             constant_operand_ids_to_handles: HashMap::new(),
             quantized: false,
         }
+    }
+
+    /// TFLite multiplies tensor dims to count elements, so a dynamic dimension must be
+    /// serialized at its `max_size` rather than `-1` (a max-sized `[1, 4, 2, 2]` operand was
+    /// counted as 4 elements against a reshape target of 16).
+    #[test]
+    fn dynamic_dimensions_use_their_max_size() {
+        let dynamic = |name: &str, max_size| {
+            Dimension::Dynamic(crate::graph::DynamicDimension {
+                name: name.into(),
+                max_size,
+            })
+        };
+        let shape = vec![
+            Dimension::Static(1),
+            Dimension::Static(4),
+            dynamic("h", 2),
+            dynamic("w", 2),
+        ];
+        assert_eq!(dimensions_to_i32(&shape), vec![1, 4, 2, 2]);
     }
 
     fn convert_ok(graph: &GraphInfo) -> Vec<u8> {
