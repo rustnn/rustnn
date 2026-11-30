@@ -976,12 +976,10 @@ mod tests {
             assert!(error.to_string().contains("missing-onnxruntime"));
             return;
         }
-        let modes = ["device"].into_iter();
-        #[cfg(all(
-            feature = "coreml-runtime",
-            any(target_os = "macos", target_os = "ios")
-        ))]
-        let modes = modes.chain(["coreml"]);
+        // CoreML takes the CPU request first wherever selection has it compiled in.
+        let coreml = crate::backend_selection::Backend::compiled()
+            .contains(&crate::backend_selection::Backend::Coreml);
+        let modes = ["device"].into_iter().chain(coreml.then_some("coreml"));
         let dir = tempfile::tempdir().unwrap();
         for mode in modes {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
