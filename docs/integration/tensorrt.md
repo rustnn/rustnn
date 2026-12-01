@@ -58,6 +58,21 @@ devices found and `Backend selected: Trtx { cuda_device_idx: 0 }`.
    distinct binding set and replays it on later calls. `write_tensor` synchronizes the stream
    before it returns.
 
+Host buffers created with `MLContext::rustnn_create_host_buffer` are ID handles to
+backend-owned host tensors. Each TensorRT host tensor owns a CUDA pinned allocation
+and a dedicated stream. Uploads and downloads run on that stream; GPU event waits
+merge the device tensor's prior work into it and make later device-tensor uses follow
+the copy. Reusing the same host buffer queues more work without a CPU wait. This is
+one ordered timeline per host buffer, including uploads that could otherwise overlap.
+
+Access bytes with `buffer.read(&context)?` or `buffer.write(&mut context)?`. These
+calls synchronize the host tensor's stream, and the returned guards borrow the
+context. Release guards before submitting any further work through that context,
+even work involving other buffers. Unlike the handle, the allocation remains alive
+until context destruction. Dropping the last handle does not release storage.
+Foreign contexts reject the handle. Borrowed slice transfers and other backends
+remain synchronous; other backends allocate ordinary CPU host tensors.
+
 ## Options
 
 Set through `RustNNOptions::trtx` (`TrtxOptions`):

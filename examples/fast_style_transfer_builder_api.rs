@@ -11,8 +11,8 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, ValueEnum};
 use futures_util::future::join_all;
 use rustnn::mlcontext::{
-    MLContext, MLContextOptions, MLGraphBuilder, MLNamedOperands, MLNamedTensors, MLOperand,
-    MLOperandDescriptor, MLPowerPreference, MLTensorDescriptor,
+    HostBuffer, MLContext, MLContextOptions, MLGraphBuilder, MLNamedOperands, MLNamedTensors,
+    MLOperand, MLOperandDescriptor, MLPowerPreference, MLTensorDescriptor,
 };
 use rustnn::operator_enums::{MLOperandDataType, MLPaddingMode};
 use rustnn::operator_options::{
@@ -29,7 +29,7 @@ const WIDTH: usize = 540;
 const INPUT_SHAPE: [u64; 4] = [BATCH as u64, CHANNELS as u64, HEIGHT as u64, WIDTH as u64];
 const OUTPUT_SHAPE: [u64; 4] = INPUT_SHAPE;
 const IMAGE_ELEMENT_COUNT: usize = BATCH * CHANNELS * HEIGHT * WIDTH;
-const PIPELINE_DEPTH: usize = 2;
+const PIPELINE_DEPTH: usize = 3;
 
 const WEIGHTS: &[WeightSpec] = &[
     WeightSpec::new("weightConv0", "Variable_read__0__cf__0_0.npy"),
@@ -824,64 +824,115 @@ fn run_inferences(
         MLTensorDescriptor::new(MLOperandDataType::Float32, OUTPUT_SHAPE.to_vec());
     output_descriptor.set_readable(true);
 
-    let tensor_count = if pipelined { PIPELINE_DEPTH } else { 1 };
+    let tensor_count = if pipelined {
+        PIPELINE_DEPTH.min(num_inferences)
+    } else {
+        1
+    };
     let mut input_tensors = Vec::with_capacity(tensor_count);
     let mut output_tensors = Vec::with_capacity(tensor_count);
+    let mut input_buffers = Vec::with_capacity(tensor_count);
+    let mut output_buffers = Vec::with_capacity(tensor_count);
     for _ in 0..tensor_count {
-        input_tensors.push(
-            context
-                .create_tensor(&input_descriptor)
-                .context("create input tensor")?,
-        );
-        output_tensors.push(
-            context
-                .create_tensor(&output_descriptor)
-                .context("create output tensor")?,
-        );
+        let input_tensor = context
+            .create_tensor(&input_descriptor)
+            .context("create input tensor")?;
+        let output_tensor = context
+            .create_tensor(&output_descriptor)
+            .context("create output tensor")?;
+        let input_buffer = context
+            .rustnn_create_host_buffer(input_tensor.rustnn_required_bytes())
+            .context("create upload buffer")?;
+        let output_buffer = context
+            .rustnn_create_host_buffer(output_tensor.rustnn_required_bytes())
+            .context("create download buffer")?;
+        // This sample repeats one image. A video application would fill this
+        // slot with its next frame after the previous upload has finished.
+        input_buffer
+            .write(context)?
+            .copy_from_slice(bytemuck::cast_slice(input_data));
+        input_tensors.push(input_tensor);
+        output_tensors.push(output_tensor);
+        input_buffers.push(input_buffer);
+        output_buffers.push(output_buffer);
     }
 
     let mut output_data = vec![0.0f32; IMAGE_ELEMENT_COUNT];
-    let mut starts = vec![None; tensor_count];
-    let mut next_to_read = 0;
-
+    let mut pending = vec![None; tensor_count];
+    let start = Instant::now();
     for i in 0..num_inferences {
         let slot = i % tensor_count;
+        // Wait only when reusing a slot. With three slots, upload N+1 and
+        // download N-1 can run while inference N executes on its own stream.
+        finish_inference(
+            context,
+            &output_buffers[slot],
+            &mut pending[slot],
+            num_inferences,
+            &mut output_data,
+        )?;
+        pending[slot] = Some((i, Instant::now()));
         context
-            .write_tensor(&input_tensors[slot], input_data)
-            .context("write input tensor")?;
-        starts[slot] = Some(Instant::now());
+            .write_tensor(&input_tensors[slot], &input_buffers[slot])
+            .context("queue input upload")?;
         let inputs = MLNamedTensors::from([("input", &input_tensors[slot])]);
         let outputs = MLNamedTensors::from([("output", &output_tensors[slot])]);
         context
             .dispatch(graph, &inputs, &outputs)
             .context("dispatch graph")?;
-
-        if i + 1 >= tensor_count {
-            let completed_slot = next_to_read % tensor_count;
-            context
-                .read_tensor(&output_tensors[completed_slot], &mut output_data)
-                .context("read output tensor")?;
-            next_to_read += 1;
+        context
+            .read_tensor(&output_tensors[slot], &output_buffers[slot])
+            .context("queue output download")?;
+        if !pipelined {
+            finish_inference(
+                context,
+                &output_buffers[slot],
+                &mut pending[slot],
+                num_inferences,
+                &mut output_data,
+            )?;
         }
     }
-
-    while next_to_read < num_inferences {
-        let completed_slot = next_to_read % tensor_count;
-        context
-            .read_tensor(&output_tensors[completed_slot], &mut output_data)
-            .context("drain output tensor")?;
-        println!(
-            "inference {} took {:?}",
-            next_to_read + 1,
-            starts[completed_slot]
-                .take()
-                .expect("inference start time must be recorded")
-                .elapsed()
-        );
-        next_to_read += 1;
+    for i in num_inferences.saturating_sub(tensor_count)..num_inferences {
+        let slot = i % tensor_count;
+        finish_inference(
+            context,
+            &output_buffers[slot],
+            &mut pending[slot],
+            num_inferences,
+            &mut output_data,
+        )?;
     }
-
+    let elapsed = start.elapsed();
+    println!(
+        "Completed {num_inferences} inferences in {elapsed:?} ({:.2} inferences/s)",
+        num_inferences as f64 / elapsed.as_secs_f64()
+    );
     Ok(output_data)
+}
+
+fn finish_inference(
+    context: &MLContext<'_>,
+    buffer: &HostBuffer,
+    pending: &mut Option<(usize, Instant)>,
+    num_inferences: usize,
+    output: &mut [f32],
+) -> Result<()> {
+    let Some((index, start)) = pending.take() else {
+        return Ok(());
+    };
+    let bytes = buffer.read(context).context("wait for output download")?;
+    if index + 1 == num_inferences {
+        // Cast the aligned f32 destination to bytes, rather than assuming byte
+        // storage has f32 alignment. Only the final image needs a host copy.
+        bytemuck::cast_slice_mut(output).copy_from_slice(&bytes);
+    }
+    println!(
+        "inference {} completed after {:?}",
+        index + 1,
+        start.elapsed()
+    );
+    Ok(())
 }
 
 async fn download_weight(
@@ -977,7 +1028,7 @@ async fn main() -> Result<()> {
         if args.disable_pipelining {
             "disabled"
         } else {
-            "pipeline depth 3"
+            "pipeline depth 3 (backend-owned pinned host tensors on TensorRT)"
         }
     );
     println!("Model: {} ({})", args.model.id(), args.model.title());

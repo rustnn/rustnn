@@ -16,10 +16,10 @@ use std::mem::MaybeUninit;
 use std::ops::Deref;
 use std::sync::LazyLock;
 
-use cudarc::driver::CudaSlice;
 use cudarc::driver::CudaStream;
 use cudarc::driver::{CudaContext, DriverError, result, sys};
-use cudarc::driver::{CudaEvent, DevicePtrMut};
+use cudarc::driver::{CudaEvent, DevicePtr, DevicePtrMut};
+use cudarc::driver::{CudaSlice, PinnedHostSlice};
 use log::debug;
 use log::info;
 use log::trace;
@@ -40,6 +40,7 @@ use crate::backends::caching::ZstdCompressedFileCache as TrtxCache;
 use crate::converters::TrtxConverter;
 use crate::converters::trtx_logger as LOGGER;
 use crate::error::Error;
+use crate::host_buffer::{HostBuffer, HostTensorStorage};
 
 use crate::error::GraphBuilderError;
 use crate::graph::WeightsToHash;
@@ -285,7 +286,75 @@ impl TrtxTensor {
     }
 }
 
+/// A backend-owned pinned allocation with one stream ordering all its accesses.
+#[derive(Debug)]
+pub(crate) struct HostTensor {
+    memory: Option<PinnedHostSlice<u8>>,
+    ptr: *mut u8,
+    len: usize,
+    stream: Arc<CudaStream>,
+    failed: bool,
+}
+// SAFETY: The pointer aliases the allocation owned by memory. Access is protected
+// by MLContext borrows: device submission needs &mut MLContext and host references
+// borrow the context until released. All GPU accesses use this tensor's stream.
+unsafe impl Send for HostTensor {}
+unsafe impl Sync for HostTensor {}
+impl HostTensor {
+    fn new(context: &Arc<CudaContext>, len: usize) -> Result<Self, DriverError> {
+        let stream = context.new_stream()?;
+        // SAFETY: Initialize every byte immediately, before exposing storage.
+        // Cacheable pinned memory supports efficient CPU reads as well as writes.
+        let mut memory = unsafe { context.alloc_pinned_with_flags::<u8>(len.max(1), 0)? };
+        let ptr = memory.as_mut_ptr()?;
+        // SAFETY: This is a new allocation of at least len.max(1) writable bytes.
+        unsafe { ptr.write_bytes(0, len.max(1)) };
+        Ok(Self {
+            memory: Some(memory),
+            ptr,
+            len,
+            stream,
+            failed: false,
+        })
+    }
+    fn sync(&self) -> crate::error::Result<()> {
+        if self.failed {
+            return Err(Error::HostBufferError {
+                source: "host tensor timeline failed".into(),
+            });
+        }
+        self.stream
+            .synchronize()
+            .map_err(|source| Error::HostBufferError {
+                source: source.into(),
+            })
+    }
+    pub(crate) fn read(&self) -> crate::error::Result<&[u8]> {
+        self.sync()?;
+        // SAFETY: The timeline is drained and the returned reference borrows the
+        // context, excluding further submissions or allocation destruction.
+        Ok(unsafe { std::slice::from_raw_parts(self.ptr, self.len) })
+    }
+    pub(crate) fn write(&mut self) -> crate::error::Result<&mut [u8]> {
+        self.sync()?;
+        // SAFETY: Exclusive context access and a drained timeline exclude both
+        // host aliases and GPU work for this reference's lifetime.
+        Ok(unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) })
+    }
+}
+impl Drop for HostTensor {
+    fn drop(&mut self) {
+        if let Err(error) = self.stream.synchronize() {
+            log::error!("Cannot free pinned host tensor with unresolved GPU work: {error}");
+            // CUDA may still reference this allocation. Retain its owning CUDA
+            // context and allocation instead of freeing memory still in use.
+            std::mem::forget(self.memory.take());
+        }
+    }
+}
+
 pub(crate) struct TrtxContext<'context> {
+    host_tensors: crate::host_buffer::HostTensorStore,
     cuda_ctx: Arc<CudaContext>,
     device_cache_id: String,
     tensors: Vec<TrtxTensor>,
@@ -308,9 +377,78 @@ impl std::fmt::Debug for TrtxContext<'_> {
 }
 
 impl<'context> TrtxContext<'context> {
+    fn transfer_host_tensor(
+        &mut self,
+        tensor: &MLTensor,
+        buffer: &HostBuffer,
+        download: bool,
+    ) -> crate::error::Result<()> {
+        let host = self.host_tensors.cuda_mut(buffer.id)?;
+        if host.failed {
+            return Err(Error::HostBufferError {
+                source: "host tensor timeline failed".into(),
+            });
+        }
+        let device = &mut self.tensors[tensor.id];
+        let result = (|| -> Result<(), DriverError> {
+            // Merge the device tensor's prior uses into the host buffer timeline.
+            // These are GPU event waits, not CPU synchronization.
+            host.stream.join(&device.stream)?;
+            if download {
+                let (src, _record) = device.memory.device_ptr(&host.stream);
+                // SAFETY: Backend tables retain both allocations until shutdown.
+                // Every access to host.ptr is ordered on host.stream. No host
+                // references exist while mutable context access submits this copy.
+                unsafe {
+                    sys::cuMemcpyDtoHAsync_v2(
+                        host.ptr.cast(),
+                        src,
+                        buffer.len(),
+                        host.stream.cu_stream(),
+                    )
+                }
+                .result()?;
+            } else {
+                let (dst, _record) = device.memory.device_ptr_mut(&host.stream);
+                // SAFETY: Same ownership and timeline guarantees as downloads.
+                unsafe {
+                    sys::cuMemcpyHtoDAsync_v2(
+                        dst,
+                        host.ptr.cast(),
+                        buffer.len(),
+                        host.stream.cu_stream(),
+                    )
+                }
+                .result()?;
+            }
+            // Future inference, copies or resizing of the device tensor must
+            // follow this transfer. This also merges different host timelines
+            // when they access the same device tensor.
+            device.stream.join(&host.stream)?;
+            Ok(())
+        })();
+        if result.is_err() && host.stream.synchronize().is_err() {
+            // Only the exceptional path drains on the CPU. Refuse later access
+            // if a partially submitted transfer cannot be proved complete.
+            host.failed = true;
+        }
+        if download {
+            result.to_read_tensor_result(|| tensor.clone())
+        } else {
+            result.to_write_tensor_result(|| tensor.clone())
+        }
+    }
+
     pub(crate) fn new(cuda_device_idx: u32, options: Option<&RustNNOptions>) -> TrtxResult<Self> {
         // this retains the primary context
         let cuda_ctx = CudaContext::new(cuda_device_idx as usize)?;
+        Self::from_cuda_context(cuda_ctx, options)
+    }
+
+    fn from_cuda_context(
+        cuda_ctx: Arc<CudaContext>,
+        options: Option<&RustNNOptions>,
+    ) -> TrtxResult<Self> {
         let device_cache_id = cuda_device_cache_id(&cuda_ctx)?;
         let mut builder = trtx::Builder::new(&LOGGER)?;
         let mut config = builder.create_config()?;
@@ -331,6 +469,7 @@ impl<'context> TrtxContext<'context> {
         Ok(Self {
             cuda_ctx,
             device_cache_id,
+            host_tensors: Default::default(),
             tensors: vec![],
             events: vec![],
             runtime,
@@ -703,6 +842,34 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
 
 #[allow(unused_variables)]
 impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
+    fn host_tensors(&self) -> &crate::host_buffer::HostTensorStore {
+        &self.host_tensors
+    }
+    fn host_tensors_mut(&mut self) -> &mut crate::host_buffer::HostTensorStore {
+        &mut self.host_tensors
+    }
+    fn create_host_buffer(&mut self, byte_length: usize) -> crate::error::Result<usize> {
+        let host = HostTensor::new(&self.cuda_ctx, byte_length).map_err(|source| {
+            Error::HostBufferError {
+                source: source.into(),
+            }
+        })?;
+        Ok(self.host_tensors.insert(HostTensorStorage::Cuda(host)))
+    }
+    fn read_host_buffer(
+        &mut self,
+        tensor: &MLTensor,
+        buffer: &HostBuffer,
+    ) -> crate::error::Result<()> {
+        self.transfer_host_tensor(tensor, buffer, true)
+    }
+    fn write_host_buffer(
+        &mut self,
+        tensor: &MLTensor,
+        buffer: &HostBuffer,
+    ) -> crate::error::Result<()> {
+        self.transfer_host_tensor(tensor, buffer, false)
+    }
     fn accelerated(&self) -> bool {
         true
     }
@@ -917,7 +1084,9 @@ impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
         }
         graph.inference_count = graph.inference_count.saturating_add(1);
         let inference_done = inference_stream.record_event(None).to_dispatch_result()?;
-        for tensor in outputs.values() {
+        // Later uploads must not overwrite inputs while inference still reads
+        // them; downloads must follow inference writes to outputs.
+        for tensor in inputs.values().chain(outputs.values()) {
             let cuda_tensor = &mut self.tensors[tensor.id];
             cuda_tensor
                 .stream
@@ -1037,6 +1206,119 @@ impl ListDevices for TrtxContext<'_> {
 mod tests {
     use crate::mlcontext::{MLBackendContext, MLTensorDescriptor};
     use crate::{backends::trtx::TrtxContext, mlcontext::ListDevices};
+
+    type TestGate = (std::sync::Mutex<bool>, std::sync::Condvar);
+
+    fn isolated_transfer_context(ordinal: u32) -> TrtxContext<'static> {
+        use cudarc::driver::{CudaContext, result, sys};
+        let device = result::device::get(ordinal as i32).unwrap();
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: Create an independent context so a deliberately blocked test
+        // stream cannot stall memory registration in other tests' primary context.
+        unsafe { sys::cuCtxCreate_v4(&mut raw, std::ptr::null_mut(), 0, device) }
+            .result()
+            .unwrap();
+        // SAFETY: `raw` is a newly created context for `device`; ownership is
+        // transferred exactly once to cudarc, which destroys it on final drop.
+        let cuda = unsafe { CudaContext::from_raw_context(ordinal as usize, device, raw) }.unwrap();
+        let mut context = TrtxContext::from_cuda_context(cuda, None).unwrap();
+        // These copy-only tests do not use or save the primary context's JIT cache.
+        context.device_cache_id.push_str("_isolated_transfer_test");
+        context
+    }
+
+    fn block_stream(stream: &cudarc::driver::CudaStream) -> std::sync::Arc<TestGate> {
+        use cudarc::driver::sys;
+        use std::sync::{Arc, Condvar, Mutex};
+        unsafe extern "C" fn wait_for_release(data: *mut std::ffi::c_void) {
+            // SAFETY: Exactly one CUDA callback owns this Box. It performs no
+            // CUDA calls and only waits for the test thread to release its gate.
+            let gate = unsafe { Box::from_raw(data.cast::<Arc<TestGate>>()) };
+            let released = gate.0.lock().unwrap_or_else(|e| e.into_inner());
+            drop(
+                gate.1
+                    .wait_while(released, |released| !*released)
+                    .unwrap_or_else(|e| e.into_inner()),
+            );
+        }
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let callback = Box::into_raw(Box::new(gate.clone()));
+        // SAFETY: The callback owns its Box until invocation and each test
+        // releases the gate even when a transfer unexpectedly blocks.
+        let status = unsafe {
+            sys::cuLaunchHostFunc(stream.cu_stream(), Some(wait_for_release), callback.cast())
+        };
+        if status != sys::CUresult::CUDA_SUCCESS {
+            // SAFETY: CUDA did not take ownership on submission failure.
+            drop(unsafe { Box::from_raw(callback) });
+            panic!("Could not enqueue test gate: {status:?}");
+        }
+        gate
+    }
+
+    #[test]
+    fn host_tensor_timeline_queues_conflicting_copies_without_host_wait() {
+        use crate::host_buffer::HostBuffer;
+        use std::{
+            sync::{Arc, mpsc},
+            time::Duration,
+        };
+        let Some(device) = TrtxContext::list_devices().first().copied() else {
+            return;
+        };
+        let mut context = isolated_transfer_context(*device.as_trtx_device().unwrap());
+        let descriptor =
+            MLTensorDescriptor::new(crate::operator_enums::MLOperandDataType::Uint8, vec![16])
+                .to_readable()
+                .to_writable();
+        let mut tensors = Vec::new();
+        for value in [3, 0, 9, 0] {
+            let tensor = context.create_tensor(&descriptor).unwrap();
+            context.write_tensor(&tensor, &[value; 16]).unwrap();
+            tensors.push(tensor);
+        }
+        let id = context.create_host_buffer(16).unwrap();
+        let buffer = HostBuffer::new(id, Arc::new(()), 16);
+        context
+            .host_tensors
+            .get_mut(id)
+            .unwrap()
+            .write()
+            .unwrap()
+            .fill(7);
+        let stream = context.host_tensors.cuda_mut(id).unwrap().stream.clone();
+        let gate = block_stream(&stream);
+        let (sender, receiver) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let result = (|| {
+                context.read_host_buffer(&tensors[0], &buffer)?;
+                context.write_host_buffer(&tensors[1], &buffer)?;
+                context.write_host_buffer(&tensors[3], &buffer)?;
+                context.read_host_buffer(&tensors[2], &buffer)?;
+                context.read_host_buffer(&tensors[1], &buffer)
+            })();
+            // Handles do not own storage, so dropping the last handle cannot
+            // release pinned memory or wait for the still-blocked timeline.
+            drop(buffer);
+            sender.send((context, tensors, id, result)).unwrap();
+        });
+        let returned = receiver.recv_timeout(Duration::from_secs(10));
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+        worker.join().unwrap();
+        let (mut context, tensors, id, result) =
+            returned.expect("host tensor timeline waited on CPU");
+        result.unwrap();
+        assert_eq!(
+            context.host_tensors.get_mut(id).unwrap().write().unwrap(),
+            &[3; 16]
+        );
+        for index in [1, 3] {
+            let mut output = [0; 16];
+            context.read_tensor(&tensors[index], &mut output).unwrap();
+            assert_eq!(output, [3; 16]);
+        }
+    }
 
     #[test]
     fn test_context_creation() {
