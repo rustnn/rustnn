@@ -110,10 +110,13 @@ Compile once, then loop over `write_tensor`, `dispatch` and `read_tensor`. Tenso
 allocated once as well; the backend keeps them on the device between dispatches. For pipelining
 several inferences with separate tensor sets see `examples/fast_style_transfer_builder_api.rs`.
 
-The style-transfer example uses three slots with backend-owned host buffers. On
+The style-transfer example defaults to three slots with backend-owned host buffers,
+capped by `--num-inferences` (so a single inference allocates one slot). On
 TensorRT, these are pinned allocations with their own CUDA streams, allowing copies
 for one slot to overlap inference for another. It waits for a slot's download before
-reusing it; `--disable-pipelining` uses one slot and waits after every inference.
+reusing it. Set `--pipeline-depth 1`, `--pipeline-depth 2`, or `--pipeline-depth 3`
+to compare buffering depths. `--disable-pipelining` also selects one slot and waits
+after every inference.
 Fill a buffer with `buffer.write(&mut context)?` and inspect results with
 `buffer.read(&context)?`. Guards borrow the context, so release them before the next
 submission. Host allocations live until the context is dropped.

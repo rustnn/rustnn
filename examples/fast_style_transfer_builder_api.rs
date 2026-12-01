@@ -29,7 +29,7 @@ const WIDTH: usize = 540;
 const INPUT_SHAPE: [u64; 4] = [BATCH as u64, CHANNELS as u64, HEIGHT as u64, WIDTH as u64];
 const OUTPUT_SHAPE: [u64; 4] = INPUT_SHAPE;
 const IMAGE_ELEMENT_COUNT: usize = BATCH * CHANNELS * HEIGHT * WIDTH;
-const PIPELINE_DEPTH: usize = 3;
+const DEFAULT_PIPELINE_DEPTH: usize = 3;
 
 const WEIGHTS: &[WeightSpec] = &[
     WeightSpec::new("weightConv0", "Variable_read__0__cf__0_0.npy"),
@@ -91,6 +91,8 @@ struct Args {
     output: PathBuf,
     #[arg(long, default_value_t = 1, help = "Number of inferences to run")]
     num_inferences: usize,
+    #[arg(long, default_value_t = DEFAULT_PIPELINE_DEPTH, help = "Number of reusable input/output tensor and host-buffer slots")]
+    pipeline_depth: usize,
     #[arg(
         long,
         help = "Disable pipelined tensor buffering and read each result before dispatching the next inference"
@@ -815,7 +817,7 @@ fn run_inferences(
     graph: &mut rustnn::mlcontext::MLGraph<'_>,
     input_data: &[f32],
     num_inferences: usize,
-    pipelined: bool,
+    pipeline_depth: usize,
 ) -> Result<Vec<f32>> {
     let mut input_descriptor =
         MLTensorDescriptor::new(MLOperandDataType::Float32, INPUT_SHAPE.to_vec());
@@ -824,11 +826,7 @@ fn run_inferences(
         MLTensorDescriptor::new(MLOperandDataType::Float32, OUTPUT_SHAPE.to_vec());
     output_descriptor.set_readable(true);
 
-    let tensor_count = if pipelined {
-        PIPELINE_DEPTH.min(num_inferences)
-    } else {
-        1
-    };
+    let tensor_count = pipeline_depth.min(num_inferences);
     let mut input_tensors = Vec::with_capacity(tensor_count);
     let mut output_tensors = Vec::with_capacity(tensor_count);
     let mut input_buffers = Vec::with_capacity(tensor_count);
@@ -883,7 +881,7 @@ fn run_inferences(
         context
             .read_tensor(&output_tensors[slot], &output_buffers[slot])
             .context("queue output download")?;
-        if !pipelined {
+        if tensor_count == 1 {
             finish_inference(
                 context,
                 &output_buffers[slot],
@@ -1018,18 +1016,20 @@ async fn main() -> Result<()> {
         .try_init();
     let args = Args::parse();
     ensure!(args.num_inferences >= 1, "--num-inferences must be >= 1");
+    ensure!(args.pipeline_depth >= 1, "--pipeline-depth must be >= 1");
+    let pipeline_depth = if args.disable_pipelining {
+        1
+    } else {
+        args.pipeline_depth
+    };
 
     let input = &args.input;
     println!("Input image: {}", input.display());
     println!("Output image: {}", args.output.display());
     println!("Requested inferences: {}", args.num_inferences);
     println!(
-        "Inference tensor buffering: {}",
-        if args.disable_pipelining {
-            "disabled"
-        } else {
-            "pipeline depth 3 (backend-owned pinned host tensors on TensorRT)"
-        }
+        "Inference tensor buffering: {} slot(s)",
+        pipeline_depth.min(args.num_inferences)
     );
     println!("Model: {} ({})", args.model.id(), args.model.title());
     println!("Input shape: {:?}", INPUT_SHAPE);
@@ -1079,7 +1079,7 @@ async fn main() -> Result<()> {
         &mut graph,
         &input_data,
         args.num_inferences,
-        !args.disable_pipelining,
+        pipeline_depth,
     )?;
     save_output_image(&args.output, &output_data)?;
     println!("Wrote output image: {}", args.output.display());
