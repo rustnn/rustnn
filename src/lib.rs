@@ -67,6 +67,13 @@
 //! # }
 //! ```
 //!
+//! Reusable host storage is owned by the backend and addressed by
+//! [`host_buffer::HostBuffer`] handles from
+//! [`MLContext::rustnn_create_host_buffer`](mlcontext::MLContext::rustnn_create_host_buffer).
+//! Use `buffer.write(&mut context)?` and `buffer.read(&context)?` for synchronized
+//! host access. Guards borrow the context; release them before submitting more work.
+//! TensorRT uses pinned host tensors with individual CUDA stream timelines.
+//!
 //! # Diagnostics
 //!
 //! Library users install their own [`tracing`] subscriber, optionally filtered by
@@ -141,6 +148,7 @@ pub mod executors;
 pub mod graph;
 mod graph_recorder;
 pub mod graphviz;
+pub mod host_buffer;
 mod instrumentation;
 pub mod limits;
 pub mod loader;

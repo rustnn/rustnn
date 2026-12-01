@@ -122,3 +122,13 @@ backends.
 | [LiteRT execution](../integration/litert.md) | Linux, macOS |
 | [CANN execution](../integration/cann.md) | OpenHarmony (aarch64) |
 | [Browser WebNN](../integration/webnn-browser.md) | wasm32 (bindings only) |
+
+## Backend-owned host tensors
+
+`HostBuffer` (`src/host_buffer.rs`) contains an ID, byte length and context identity.
+Each backend owns its host tensor table; dropping handles does not free allocations.
+Host guards borrow the context, preventing submission or destruction while slices
+are exposed. TensorRT host tensors use `PinnedHostSlice<u8>` and a dedicated CUDA
+stream. Copies merge device and host timelines using GPU event waits in both
+directions. Host access drains the host stream; no generic completion registry or
+transfer ownership queue is needed. Other backends use synchronous CPU storage.

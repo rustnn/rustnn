@@ -322,6 +322,7 @@ impl Drop for LiteRtTensor {
 }
 
 pub(crate) struct LiteRtContext {
+    host_tensors: crate::host_buffer::HostTensorStore,
     tensors: Vec<LiteRtTensor>,
     device_type: DeviceType,
     pub(crate) needs_layout_fix: bool,
@@ -1171,6 +1172,7 @@ impl LiteRtContext {
         let _ = litert::set_global_log_severity(litert::LogSeverity::Warning);
         LiteRt::env()?;
         Ok(Self {
+            host_tensors: Default::default(),
             tensors: Vec::new(),
             device_type,
             needs_layout_fix: false,
@@ -1209,6 +1211,12 @@ impl ListDevices for LiteRtContext {
 }
 
 impl<'context> MLBackendContext<'context> for LiteRtContext {
+    fn host_tensors(&self) -> &crate::host_buffer::HostTensorStore {
+        &self.host_tensors
+    }
+    fn host_tensors_mut(&mut self) -> &mut crate::host_buffer::HostTensorStore {
+        &mut self.host_tensors
+    }
     fn accelerated(&self) -> bool {
         self.device_type != DeviceType::Cpu
     }
