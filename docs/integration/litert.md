@@ -51,6 +51,9 @@ LiteRT model loader has no tensor type for it, so such a graph fails to compile 
 rejected by the converter, because `TRANSPOSE_CONV` carries no dilation factors and the
 option would otherwise be dropped silently.
 
+Bounded dynamic dimensions execute at their `max_size`: the flatbuffer is serialized as a
+static model, and the backend has no tensor-resize path.
+
 ## Testing
 
 ```bash
