@@ -1278,6 +1278,76 @@ mod test {
         assert_eq!(result, &[1.0f32, 3., 1., 5.]);
     }
 
+    /// A graph with inputs and at least 32 MiB of constants builds through the in-place
+    /// conversion: the transpose of the weight folds in the build's own graph, the weight
+    /// file goes through a temporary file, and the constants are dropped before it is read
+    /// back. A one-hot `x` reads one column of the weight back exactly.
+    #[test]
+    fn a_build_with_large_weights_converts_in_place() {
+        let (rows, depth) = (4160usize, 2048usize);
+        assert!(rows * depth * 4 >= super::IN_PLACE_CONVERSION_MIN_WEIGHT_BYTES);
+        // Quarter steps below 250 are exact in float16 as well as float32.
+        let value = |row: usize, column: usize| ((row * 7 + column * 3) % 1000) as f32 * 0.25;
+        let Some(mut context) = coreml_context() else {
+            return;
+        };
+
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let x = builder
+            .input(
+                "x",
+                &MLOperandDescriptor::new(MLOperandDataType::Float32, vec![1, depth as u64]),
+            )
+            .unwrap();
+        let mut bytes = Vec::with_capacity(rows * depth * 4);
+        for row in 0..rows {
+            for column in 0..depth {
+                bytes.extend_from_slice(&value(row, column).to_le_bytes());
+            }
+        }
+        let weight = builder
+            .constant_from_bytes(
+                &MLOperandDescriptor::new(
+                    MLOperandDataType::Float32,
+                    vec![rows as u64, depth as u64],
+                ),
+                bytes,
+            )
+            .unwrap();
+        let weight = builder.transpose(weight).unwrap();
+        let y = builder.matmul(x, weight).unwrap();
+        let mut graph = builder.build(&MLNamedOperands::from([("y", y)])).unwrap();
+
+        let x = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![1, depth as u64])
+                    .to_writable(),
+            )
+            .unwrap();
+        let y = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![1, rows as u64])
+                    .to_readable(),
+            )
+            .unwrap();
+        for column in [0, 1, depth - 1] {
+            let mut one_hot = vec![0.0f32; depth];
+            one_hot[column] = 1.0;
+            context.write_tensor(&x, &one_hot).unwrap();
+            context
+                .dispatch(
+                    &mut graph,
+                    &MLNamedTensors::from([("x", &x)]),
+                    &MLNamedTensors::from([("y", &y)]),
+                )
+                .unwrap();
+            let mut result = vec![f32::NAN; rows];
+            context.read_tensor(&y, &mut result).unwrap();
+            let expected: Vec<f32> = (0..rows).map(|row| value(row, column)).collect();
+            assert_eq!(result, expected, "column {column}");
+        }
+    }
+
     fn load_route(graph: &MLGraph<'_>) -> CoremlLoadRoute {
         let Some(LoadDiagnostics::Coreml(diagnostics)) = graph.rustnn_load_diagnostics() else {
             panic!("CoreML graph did not report load diagnostics");

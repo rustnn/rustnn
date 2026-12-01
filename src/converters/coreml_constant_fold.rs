@@ -24,8 +24,10 @@
 //! (measured with Core ML's compute plan on A12 and A13). GPT-Neo style graphs carry one such
 //! transpose per projection, so lowering it literally also costs one run-time transpose of the
 //! weight per token on the CPU and GPU paths. This prepass rewrites the three view operations
-//! over constants into new constants at convert time, on a clone of the [`GraphInfo`], and
-//! also resolves bounded float32 positional expressions. In both cases:
+//! over constants into new constants at convert time, and also resolves bounded float32
+//! positional expressions. It edits the graph it is given: the build's own graph in the
+//! in-place conversion, and in the borrowing conversion a clone made only when
+//! [`folds_anything`] finds a fold. In both cases:
 //!
 //! - the input must be an [`OperandKind::Constant`] with payload bytes, a static shape, no
 //!   pending layout permutation and a whole-byte element type (4-bit constants are skipped);
@@ -49,14 +51,28 @@ use crate::operators::Operation;
 
 /// Returns a copy of `graph` with every foldable view of a constant folded, or `None` when
 /// the graph has nothing to fold. The converter rewrites through
-/// [`fold_constant_views_in_place`]; this form keeps the tests' original graph.
+/// [`fold_constant_views_in_place`]; this form keeps the tests' original graph, and checks
+/// [`folds_anything`] against the pass on every graph the tests fold.
 #[cfg(test)]
 pub(crate) fn fold_constant_views(graph: &GraphInfo) -> Option<GraphInfo> {
-    if !has_candidate(graph) {
-        return None;
-    }
     let mut folded = graph.clone();
-    fold_constant_views_in_place(&mut folded).then_some(folded)
+    let changed = fold_constant_views_in_place(&mut folded);
+    assert_eq!(folds_anything(graph), changed, "folds_anything disagrees");
+    changed.then_some(folded)
+}
+
+/// Whether [`fold_constant_views_in_place`] would change `graph`, without the copy that
+/// rewriting a borrowed graph takes. The pass folds in operation order, so its first fold
+/// reads the graph unchanged: this asks each operation of the unchanged graph and stops at
+/// the first that folds. It does the pass's work up to that fold and drops it, the payload
+/// of that fold and the scratch of every cast refused before it (a cast reads its whole
+/// source before it can refuse an element).
+pub(crate) fn folds_anything(graph: &GraphInfo) -> bool {
+    has_candidate(graph)
+        && graph.operations.iter().any(|operation| {
+            fold_one(graph, operation).is_some()
+                || fold_float_expression(graph, operation).is_some()
+        })
 }
 
 /// Whether any operation is a view or float expression of a constant that could fold.

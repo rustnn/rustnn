@@ -253,7 +253,8 @@ fn constant_copies(
 }
 
 /// The constant rewrites both conversions run before lowering. A borrowed graph is cloned
-/// only when a rewrite applies; an owned one is rewritten in place.
+/// only when a rewrite changes it, since the clone lives through the lowering next to the
+/// caller's graph; an owned one is rewritten in place.
 ///
 /// Transposes, reshapes and casts of constants fold into new constants first, for both
 /// float16 lowerings: the Neural Engine admits `matmul(x, const)` but not
@@ -271,7 +272,7 @@ fn rewrite_constants(
     Cow<'_, GraphInfo>,
     super::coreml_blockwise::BlockwiseConstants,
 ) {
-    if super::coreml_constant_fold::has_candidate(&graph) {
+    if matches!(graph, Cow::Owned(_)) || super::coreml_constant_fold::folds_anything(&graph) {
         super::coreml_constant_fold::fold_constant_views_in_place(graph.to_mut());
     }
     let keep_literal_chains = exact
@@ -12987,9 +12988,10 @@ impl CoremlMlProgramConverter {
     ///
     /// The constant rewrites run in place instead of on a clone of the graph, and the weight
     /// file is assembled in an anonymous temporary file instead of in memory (in memory
-    /// where no temporary file can be created). The model and the weight bytes are those of
-    /// the borrowing conversion. Afterwards `graph` holds the rewritten operations; the
-    /// caller drops its constants before reading the weight file back.
+    /// where no temporary file can be created, or from the first write to it that fails).
+    /// The model and the weight bytes are those of the borrowing conversion. Afterwards
+    /// `graph` holds the rewritten operations; the caller drops its constants before reading
+    /// the weight file back.
     #[cfg_attr(not(any(feature = "coreml-runtime", test)), allow(dead_code))]
     pub(crate) fn convert_owned(
         &self,
@@ -16075,5 +16077,42 @@ mod tests {
             .unwrap_err();
         assert!(error.to_string().contains("(x, y)"), "{error}");
         assert!(error.to_string().contains("at least one output"), "{error}");
+    }
+
+    /// The borrowing conversion clones the graph only when a constant fold changes it.
+    /// `sub(constant, x)` is a fold candidate that does not fold; `sub(transpose(constant),
+    /// x)` folds the transpose.
+    #[test]
+    fn a_borrowed_graph_is_cloned_only_when_a_fold_changes_it() {
+        use crate::mlcontext::{MLNamedOperands, MLOperandDescriptor};
+        use crate::mlgraphbuilder::MLGraphBuilder;
+        use crate::operator_enums::MLOperandDataType::Float32;
+
+        for fold in [false, true] {
+            let mut builder = MLGraphBuilder::new_uncompiled();
+            let x = builder
+                .input("x", &MLOperandDescriptor::new(Float32, vec![2, 3]))
+                .unwrap();
+            let shape = if fold { vec![3, 2] } else { vec![2, 3] };
+            let weight = builder
+                .constant_from_slice(&MLOperandDescriptor::new(Float32, shape), &[1.0f32; 6])
+                .unwrap();
+            let weight = if fold {
+                builder.transpose(weight).unwrap()
+            } else {
+                weight
+            };
+            let difference = builder.sub(weight, x).unwrap();
+            let y = builder.relu(difference).unwrap();
+            let graph = builder
+                .finish_graph_info(&MLNamedOperands::from([("y", y)]))
+                .unwrap();
+            let (rewritten, _) = rewrite_constants(Cow::Borrowed(&graph), false);
+            assert_eq!(matches!(rewritten, Cow::Owned(_)), fold, "fold {fold}");
+            assert_eq!(
+                rewritten.operations.len(),
+                graph.operations.len() - fold as usize
+            );
+        }
     }
 }

@@ -48,9 +48,16 @@ pub struct WeightFileBuilder {
 #[cfg_attr(not(any(feature = "coreml-runtime", test)), allow(dead_code))]
 enum Sink {
     Memory(Vec<u8>),
-    /// An anonymous temporary file and its length so far. A language model's weights are
-    /// then never on the heap a second time while the graph still holds them.
-    File(std::io::BufWriter<std::fs::File>, u64),
+    /// An anonymous temporary file. A language model's weights are then not on the heap a
+    /// second time while the graph still holds them, unless a write fails ([`Sink::write`]).
+    File {
+        /// Written unbuffered, so its first `length` bytes are exactly the completed writes.
+        file: std::fs::File,
+        /// The bytes of the completed writes.
+        length: u64,
+        /// What the memory sink reserves if the file moves to memory ([`Sink::write`]).
+        capacity: usize,
+    },
 }
 
 /// A finished weight file.
@@ -90,18 +97,59 @@ impl Sink {
     fn len(&self) -> u64 {
         match self {
             Sink::Memory(data) => data.len() as u64,
-            Sink::File(_, length) => *length,
+            Sink::File { length, .. } => *length,
         }
     }
 
+    /// Appends `bytes`. When a write to the file fails (a full disk, or a file size limit in
+    /// a process that ignores `SIGXFSZ`), the file moves to memory and the write goes there:
+    /// the borrowing conversion builds the same bytes in memory, so the build does not
+    /// depend on the disk.
     fn write(&mut self, bytes: &[u8]) -> Result<(), GraphError> {
-        match self {
-            Sink::Memory(data) => data.extend_from_slice(bytes),
-            Sink::File(file, length) => {
-                std::io::Write::write_all(file, bytes).map_err(io_error)?;
-                *length += bytes.len() as u64;
+        if let Sink::File { file, length, .. } = self {
+            match std::io::Write::write_all(file, bytes) {
+                Ok(()) => {
+                    *length += bytes.len() as u64;
+                    return Ok(());
+                }
+                Err(error) => {
+                    log::debug!("CoreML weight file moves to memory after a failed write: {error}");
+                    self.move_to_memory()?;
+                }
             }
         }
+        let Sink::Memory(data) = self else {
+            unreachable!("a file sink moved to memory above");
+        };
+        data.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    /// Replaces a file with the bytes of its completed writes, read back onto the heap. The
+    /// part of a failed write that reached the file lies past `length` and is left behind.
+    fn move_to_memory(&mut self) -> Result<(), GraphError> {
+        use std::io::{Read, Seek, SeekFrom};
+        let Sink::File {
+            file,
+            length,
+            capacity,
+        } = self
+        else {
+            return Ok(());
+        };
+        let length = *length;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact((*capacity).max(length as usize))
+            .map_err(|e| io_error(std::io::Error::other(e)))?;
+        file.seek(SeekFrom::Start(0)).map_err(io_error)?;
+        Read::take(&mut *file, length)
+            .read_to_end(&mut bytes)
+            .map_err(io_error)?;
+        if bytes.len() as u64 != length {
+            return Err(io_error(std::io::ErrorKind::UnexpectedEof.into()));
+        }
+        *self = Sink::Memory(bytes);
         Ok(())
     }
 
@@ -121,10 +169,10 @@ impl Sink {
     fn read(&mut self, offset: u64, length: usize) -> Result<Vec<u8>, GraphError> {
         match self {
             Sink::Memory(data) => Ok(data[offset as usize..offset as usize + length].to_vec()),
-            Sink::File(file, end) => {
-                use std::io::{Read, Seek, SeekFrom, Write};
-                file.flush().map_err(io_error)?;
-                let file = file.get_mut();
+            Sink::File {
+                file, length: end, ..
+            } => {
+                use std::io::{Read, Seek, SeekFrom};
                 let mut bytes = vec![0; length];
                 file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
                 file.read_exact(&mut bytes).map_err(io_error)?;
@@ -142,10 +190,16 @@ impl WeightFileBuilder {
 
     /// Assembles the file in an anonymous temporary file instead of on the heap. Fails
     /// where the process cannot create one (a sandbox, a full disk); use [`Self::new`] then.
+    /// A write to the file that fails later moves the file to memory, where the builder
+    /// continues.
     #[cfg_attr(not(any(feature = "coreml-runtime", test)), allow(dead_code))]
     pub(crate) fn file_backed() -> Result<Self, GraphError> {
         let file = tempfile::tempfile().map_err(io_error)?;
-        Self::with_sink(Sink::File(std::io::BufWriter::new(file), 0))
+        Self::with_sink(Sink::File {
+            file,
+            length: 0,
+            capacity: 0,
+        })
     }
 
     fn with_sink(sink: Sink) -> Result<Self, GraphError> {
@@ -240,8 +294,11 @@ impl WeightFileBuilder {
     /// hundreds of MB; growing by amortized doubling briefly holds ~3x the
     /// final size during the last realloc.
     pub fn reserve(&mut self, additional: usize) {
-        if let Sink::Memory(data) = &mut self.sink {
-            data.reserve(additional);
+        match &mut self.sink {
+            Sink::Memory(data) => data.reserve(additional),
+            Sink::File {
+                length, capacity, ..
+            } => *capacity = (*length as usize).saturating_add(additional),
         }
     }
 
@@ -268,18 +325,22 @@ impl WeightFileBuilder {
 
         // Patch entry count at offset 0
         let count_bytes = self.entry_count.to_le_bytes();
+        if let Sink::File { file, .. } = &mut self.sink {
+            use std::io::{Seek, SeekFrom, Write};
+            let patched = file
+                .seek(SeekFrom::Start(0))
+                .and_then(|_| file.write_all(&count_bytes));
+            if let Err(error) = patched {
+                log::debug!("CoreML weight file moves to memory after a failed write: {error}");
+                self.sink.move_to_memory()?;
+            }
+        }
         match self.sink {
             Sink::Memory(mut data) => {
                 data[0..4].copy_from_slice(&count_bytes);
                 Ok(WeightBlob::Memory(data))
             }
-            Sink::File(file, length) => {
-                use std::io::{Seek, SeekFrom, Write};
-                let mut file = file.into_inner().map_err(|e| io_error(e.into_error()))?;
-                file.seek(SeekFrom::Start(0)).map_err(io_error)?;
-                file.write_all(&count_bytes).map_err(io_error)?;
-                Ok(WeightBlob::File(file, length))
-            }
+            Sink::File { file, length, .. } => Ok(WeightBlob::File(file, length)),
         }
     }
 
@@ -460,6 +521,52 @@ mod tests {
         let file = build(WeightFileBuilder::file_backed().unwrap());
         assert_eq!(memory, file);
         assert_eq!(u32::from_le_bytes(file.3[..4].try_into().unwrap()), 3);
+    }
+
+    /// A write to the file that fails moves the file to memory, where the builder finishes
+    /// the same bytes: at the first weight, partway, in the final padding and in the entry
+    /// count patch.
+    #[test]
+    fn a_failed_write_moves_the_file_to_memory() {
+        use std::io::{Seek, SeekFrom};
+        let add = |builder: &mut WeightFileBuilder, ids: std::ops::Range<u32>, extra: usize| {
+            for id in ids {
+                let payload = vec![id as u8 + 1; 64 * (id as usize + 1) + extra];
+                let offset = builder
+                    .add_weight(id, blob_data_type::UINT8, &payload)
+                    .unwrap();
+                // Reads back from wherever the bytes are.
+                assert_eq!(builder.original_weight(id, &payload).unwrap(), offset);
+            }
+        };
+        // `extra` 0 leaves the file aligned, so the first write after the last weight is
+        // the entry count patch.
+        for (extra, writable) in [(3, 0), (3, 2), (3, 4), (0, 4)] {
+            let mut memory = WeightFileBuilder::new();
+            add(&mut memory, 0..4, extra);
+            let expected = memory.finalize();
+
+            let named = tempfile::NamedTempFile::new().unwrap();
+            let mut builder = WeightFileBuilder::with_sink(Sink::File {
+                file: named.reopen().unwrap(),
+                length: 0,
+                capacity: 0,
+            })
+            .unwrap();
+            add(&mut builder, 0..writable, extra);
+            // A read-only handle at the same position refuses every further write.
+            let mut read_only = std::fs::File::open(named.path()).unwrap();
+            read_only.seek(SeekFrom::End(0)).unwrap();
+            let Sink::File { file, .. } = &mut builder.sink else {
+                panic!("still file-backed after {writable} weights");
+            };
+            *file = read_only;
+            add(&mut builder, writable..4, extra);
+            let Ok(WeightBlob::Memory(bytes)) = builder.finish() else {
+                panic!("moved to memory ({extra}, {writable})");
+            };
+            assert_eq!(bytes, expected, "({extra}, {writable})");
+        }
     }
 
     #[test]
