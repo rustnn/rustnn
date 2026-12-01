@@ -151,6 +151,9 @@ Rules that hold for every converter:
   Where no temporary file can be created (a sandboxed process) the blob stays in memory, and
   a write to the file that fails (a full disk, or a file size limit in a process that ignores
   `SIGXFSZ`) moves the bytes written so far to memory, where the blob is finished.
+  When a graph output copies a constant, the converter compares its original bytes with the
+  stored payload before reusing the weight. It compares a memory-backed blob in place and
+  reads a file-backed blob in bounded chunks.
   Chromium's `GraphBuilderCoreml::WeightsFileHandle` writes constants to the weights file
   the same way.
 - Static float32 `add`, `sub`, `mul`, `div`, `pow`, `sin`, `cos` and `concat` expressions are evaluated before
