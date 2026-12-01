@@ -4,6 +4,7 @@ use std::collections::HashMap;
 const SENTINEL: u32 = 0xDEADBEEF;
 const ALIGNMENT: usize = 64;
 const FILE_VERSION: u32 = 2;
+const COMPARE_CHUNK_SIZE: usize = 16 * 1024;
 
 /// BlobDataType values used in the per-entry metadata.
 /// Matches the enum from Chromium's graph_builder_coreml.cc.
@@ -165,22 +166,36 @@ impl Sink {
         Ok(())
     }
 
-    /// The `length` bytes at `offset`.
-    fn read(&mut self, offset: u64, length: usize) -> Result<Vec<u8>, GraphError> {
+    /// Compare a stored range without allocating a second copy of its payload.
+    fn matches_at(&mut self, offset: u64, expected: &[u8]) -> Result<bool, GraphError> {
         match self {
-            Sink::Memory(data) => Ok(data[offset as usize..offset as usize + length].to_vec()),
+            Sink::Memory(data) => {
+                let start = offset as usize;
+                Ok(data[start..start + expected.len()] == *expected)
+            }
             Sink::File {
                 file, length: end, ..
             } => {
-                use std::io::{Read, Seek, SeekFrom};
-                let mut bytes = vec![0; length];
+                use std::io::{Seek, SeekFrom};
                 file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
-                file.read_exact(&mut bytes).map_err(io_error)?;
+                let result = file_matches(file, expected);
                 file.seek(SeekFrom::Start(*end)).map_err(io_error)?;
-                Ok(bytes)
+                result.map_err(io_error)
             }
         }
     }
+}
+
+fn file_matches(file: &mut std::fs::File, expected: &[u8]) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut buffer = [0; COMPARE_CHUNK_SIZE];
+    let mut matches = true;
+    for chunk in expected.chunks(buffer.len()) {
+        let bytes = &mut buffer[..chunk.len()];
+        file.read_exact(bytes)?;
+        matches &= bytes == chunk;
+    }
+    Ok(matches)
 }
 
 impl WeightFileBuilder {
@@ -243,17 +258,15 @@ impl WeightFileBuilder {
         operand_id: u32,
         bytes: &[u8],
     ) -> Result<u64, GraphError> {
-        let candidates: Vec<u64> = self
+        let length = (bytes.len() as u64).to_le_bytes();
+        for &offset in self
             .offsets
             .get(&operand_id)
             .into_iter()
             .chain(self.original_offsets.get(&operand_id).into_iter().flatten())
-            .copied()
-            .collect();
-        for offset in candidates {
-            let header = self.sink.read(offset + 8, 8)?;
-            let length = u64::from_le_bytes(header.try_into().expect("eight bytes")) as usize;
-            if length == bytes.len() && self.sink.read(offset + ALIGNMENT as u64, length)? == *bytes
+        {
+            if self.sink.matches_at(offset + 8, &length)?
+                && self.sink.matches_at(offset + ALIGNMENT as u64, bytes)?
             {
                 return Ok(offset);
             }
@@ -585,6 +598,61 @@ mod tests {
             &weights[original as usize + 64..original as usize + 68],
             &[1, 0, 2, 0]
         );
+    }
+
+    #[test]
+    fn original_weight_compares_multiple_chunks_and_preserves_appends() {
+        let original = vec![0xab; 2 * COMPARE_CHUNK_SIZE + 7];
+        let mut expected = WeightFileBuilder::new();
+        let first = expected
+            .add_weight(1, blob_data_type::UINT8, &original)
+            .unwrap();
+        let mut changed = original.clone();
+        changed[COMPARE_CHUNK_SIZE] ^= 1;
+        let second = expected
+            .add_weight(2, blob_data_type::UINT8, &changed)
+            .unwrap();
+        let end = expected.add_weight(3, blob_data_type::UINT8, &[4]).unwrap();
+        let expected = expected.finalize();
+
+        for mut builder in [
+            WeightFileBuilder::new(),
+            WeightFileBuilder::file_backed().unwrap(),
+        ] {
+            assert_eq!(
+                builder
+                    .add_weight(1, blob_data_type::UINT8, &original)
+                    .unwrap(),
+                first
+            );
+            assert_eq!(builder.original_weight(1, &original).unwrap(), first);
+            assert_eq!(builder.original_weight(1, &changed).unwrap(), second);
+            assert_eq!(builder.original_weight(1, &changed).unwrap(), second);
+            assert_eq!(
+                builder.add_weight(3, blob_data_type::UINT8, &[4]).unwrap(),
+                end
+            );
+            assert_eq!(builder.finalize(), expected);
+        }
+    }
+
+    #[test]
+    fn comparing_a_truncated_weight_reports_the_read_error_and_restores_the_cursor() {
+        use std::io::{Seek, Write};
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&vec![0; COMPARE_CHUNK_SIZE]).unwrap();
+        let length = (COMPARE_CHUNK_SIZE + 1) as u64;
+        let mut sink = Sink::File {
+            file,
+            length,
+            capacity: 0,
+        };
+        // The first chunk differs. The missing last byte is still an I/O error.
+        assert!(sink.matches_at(0, &vec![1; length as usize]).is_err());
+        let Sink::File { mut file, .. } = sink else {
+            unreachable!()
+        };
+        assert_eq!(file.stream_position().unwrap(), length);
     }
 
     #[test]
