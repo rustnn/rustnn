@@ -18,6 +18,8 @@ pub use burn::BurnConverter;
 use crate::error::GraphError;
 use crate::graph::GraphInfo;
 
+#[cfg(feature = "cann-converter")]
+mod cann_fold;
 #[cfg(feature = "coreml-converter")]
 mod coreml_blockwise;
 #[cfg(feature = "coreml-converter")]
