@@ -89,9 +89,18 @@ struct Args {
     input: PathBuf,
     #[arg(short, long, help = "Output image path")]
     output: PathBuf,
-    #[arg(long, default_value_t = 1, help = "Number of inferences to run")]
+    #[arg(
+        short,
+        long,
+        default_value_t = 100,
+        help = "Number of inferences to run"
+    )]
     num_inferences: usize,
-    #[arg(long, default_value_t = DEFAULT_PIPELINE_DEPTH, help = "Number of reusable input/output tensor and host-buffer slots")]
+    #[arg(
+        long,
+        default_value_t = 2,
+        help = "Number of reusable input/output tensor and host-buffer slots"
+    )]
     pipeline_depth: usize,
     #[arg(
         long,
@@ -818,6 +827,7 @@ fn run_inferences(
     input_data: &[f32],
     num_inferences: usize,
     pipeline_depth: usize,
+    disable_pipelining: bool,
 ) -> Result<Vec<f32>> {
     let mut input_descriptor =
         MLTensorDescriptor::new(MLOperandDataType::Float32, INPUT_SHAPE.to_vec());
@@ -860,8 +870,14 @@ fn run_inferences(
     let start = Instant::now();
     for i in 0..num_inferences {
         let slot = i % tensor_count;
-        // Wait only when reusing a slot. With three slots, upload N+1 and
-        // download N-1 can run while inference N executes on its own stream.
+        let submitted = Instant::now();
+        // Input and output buffers have independent timelines. Queue the next
+        // upload before waiting for this slot's previous download, so even one
+        // slot can upload as soon as TensorRT has consumed the previous input.
+        context
+            .write_tensor(&input_tensors[slot], &input_buffers[slot])
+            .context("queue input upload")?;
+        // Consume the previous result before dispatch can overwrite its output.
         finish_inference(
             context,
             &output_buffers[slot],
@@ -869,10 +885,7 @@ fn run_inferences(
             num_inferences,
             &mut output_data,
         )?;
-        pending[slot] = Some((i, Instant::now()));
-        context
-            .write_tensor(&input_tensors[slot], &input_buffers[slot])
-            .context("queue input upload")?;
+        pending[slot] = Some((i, submitted));
         let inputs = MLNamedTensors::from([("input", &input_tensors[slot])]);
         let outputs = MLNamedTensors::from([("output", &output_tensors[slot])]);
         context
@@ -881,7 +894,7 @@ fn run_inferences(
         context
             .read_tensor(&output_tensors[slot], &output_buffers[slot])
             .context("queue output download")?;
-        if tensor_count == 1 {
+        if disable_pipelining {
             finish_inference(
                 context,
                 &output_buffers[slot],
@@ -1080,6 +1093,7 @@ async fn main() -> Result<()> {
         &input_data,
         args.num_inferences,
         pipeline_depth,
+        args.disable_pipelining,
     )?;
     save_output_image(&args.output, &output_data)?;
     println!("Wrote output image: {}", args.output.display());
