@@ -23,6 +23,10 @@ DOXYGEN ?= doxygen
 ORT_VERSION ?= 1.29.0
 ORT_BASE ?= https://github.com/microsoft/onnxruntime/releases/download/v$(ORT_VERSION)
 ORT_DIR ?= target/onnxruntime
+# Tried in order by scripts/download_onnxruntime.sh. The NuGet package is checked against the
+# SHA-512 that nuget.org publishes for ORT_VERSION; update both together.
+ORT_SOURCES ?= github nuget
+ORT_NUGET_SHA512 ?= 009e9845974a786b6923603b231f82ea1c5f1a84c74f15a8f5f659c7e8f93cd4863c120f2c0f31fd3a7a5879c1a3d587b6bfb3db732100b4e6464f18b62ebf60
 TRT_VERSION ?= 1.7.1.116
 TRT_CUDA_VERSION ?= 13.4
 TRT_BASE ?= https://developer.nvidia.com/downloads/trt/rtx_sdk/secure/1.7
@@ -282,7 +286,8 @@ test-wpt-op: onnxruntime-download
 
 WPT_BACKEND ?= onnx
 # Full WPT run with JSON/HTML reports; exits 0 even if trials fail (for nightly pages).
-test-wpt-report: fetch-wpt onnxruntime-download
+# Only the onnx backend needs ONNX Runtime.
+test-wpt-report: fetch-wpt $(if $(filter onnx,$(WPT_BACKEND)),onnxruntime-download)
 	@mkdir -p reports
 	$(MAKE) test-wpt-tolerance-parity
 	@RUST_BACKTRACE=1 WPT_REPORT_JSON=reports/wpt-conformance.json $(ORT_ENV_VARS) $(CARGO) test --test run_wpt_conformance --features $(WPT_BACKEND)-runtime --
@@ -357,19 +362,8 @@ coverage-clean:
 
 
 onnxruntime-download:
-	@if [ -d "$(ORT_LIB_DIR)" ]; then \
-		echo "ONNX Runtime already downloaded at $(ORT_LIB_DIR)"; \
-	else \
-		echo "Downloading ONNX Runtime $(ORT_VERSION)..."; \
-		mkdir -p $(ORT_DIR); \
-		curl -L $(ORT_BASE)/$(ORT_TARBALL) -o $(ORT_DIR)/$(ORT_TARBALL); \
-		if echo "$(ORT_TARBALL)" | grep -q '\.zip$$'; then \
-			unzip -q $(ORT_DIR)/$(ORT_TARBALL) -d $(ORT_DIR); \
-		else \
-			tar -xzf $(ORT_DIR)/$(ORT_TARBALL) -C $(ORT_DIR); \
-		fi; \
-		echo "[OK] ONNX Runtime downloaded and extracted"; \
-	fi
+	@ORT_BASE="$(ORT_BASE)" ORT_SOURCES="$(ORT_SOURCES)" ORT_NUGET_SHA512="$(ORT_NUGET_SHA512)" \
+		bash scripts/download_onnxruntime.sh "$(ORT_VERSION)" "$(ORT_DIR)" "$(ORT_TARBALL)" "$(ORT_DYLIB_FILE)"
 
 trtxruntime-download:
 	@test -n "$(TRT_ARCHIVE)" || (echo "No TensorRT-RTX SDK archive configured for this platform" >&2; exit 1)

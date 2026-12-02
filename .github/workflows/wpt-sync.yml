@@ -36,7 +36,7 @@ jobs:
 
       - name: Install flatc
         run: |
-          curl -sSL "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.clang++-18.zip" -o /tmp/flatc.zip
+          curl -fsSL "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.clang++-18.zip" -o /tmp/flatc.zip
           sudo unzip -o /tmp/flatc.zip flatc -d /usr/local/bin
           sudo chmod +x /usr/local/bin/flatc
           flatc --version
@@ -53,7 +53,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/litert-sys
-          key: linux-litert-sys
+          # Cargo.lock pins litert-sys, which decides the libraries in this directory.
+          key: linux-litert-sys-${{ hashFiles('Cargo.lock') }}
 
       - name: Resolve WPT pin
         run: |
@@ -64,6 +65,10 @@ jobs:
 
       - name: Sync LiteRT expected failures
         run: make wpt-sync-litert
+
+      - name: Install ONNX Runtime
+        if: hashFiles('.github/onnxruntime-unavailable') == ''
+        uses: ./.github/actions/onnxruntime
 
       - name: Sync ONNX expected failures
         # Outage switch (.github/onnxruntime-unavailable): without the library the run still

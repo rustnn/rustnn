@@ -45,10 +45,10 @@ jobs:
         id: download
         if: steps.switch.outputs.active == 'true'
         run: |
-          # The Make target prints success even when the archive is an error page, so decide
-          # on the extracted library instead of the exit status.
-          make onnxruntime-download || true
-          if ls target/onnxruntime/*/lib/libonnxruntime.so* >/dev/null 2>&1; then
+          # The target fails unless it installed and checked the library, from the release
+          # archive or the NuGet package (scripts/download_onnxruntime.sh). No cache is used:
+          # this probes the sources.
+          if make onnxruntime-download; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::ONNX Runtime is still unavailable: make onnxruntime-download did not produce the library."

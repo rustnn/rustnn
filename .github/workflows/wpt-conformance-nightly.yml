@@ -53,7 +53,7 @@ jobs:
 
       - name: Install flatc
         run: |
-          curl -sSL "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.clang++-18.zip" -o /tmp/flatc.zip
+          curl -fsSL "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.clang++-18.zip" -o /tmp/flatc.zip
           sudo unzip -o /tmp/flatc.zip flatc -d /usr/local/bin
           sudo chmod +x /usr/local/bin/flatc
           flatc --version
@@ -72,10 +72,26 @@ jobs:
       - name: Cache cargo build
         uses: actions/cache@v4
         with:
-          path: target
+          # `target/*`, not `target`: an exclusion only removes a matched child.
+          path: |
+            target/*
+            !target/onnxruntime
           key: ${{ runner.os }}-wpt-nightly-cargo-${{ hashFiles('**/Cargo.lock') }}
 
+      # A step of its own because the report step below tolerates failing trials with
+      # `|| true`, which would also hide a failed download. Without ONNX Runtime the report
+      # is skipped (no report is saved) and the rest of the site still deploys.
+      - name: Install ONNX Runtime
+        id: ort
+        continue-on-error: true
+        uses: ./.github/actions/onnxruntime
+
+      - name: Report missing ONNX Runtime
+        if: steps.ort.outcome != 'success'
+        run: echo "::warning title=WPT report skipped::ONNX Runtime could not be installed, so no conformance report was generated."
+
       - name: Run WPT conformance and generate reports
+        if: steps.ort.outcome == 'success'
         env:
           WPT_REPORT_JSON: reports/wpt-conformance.json
           RUSTNN_GIT_SHA: ${{ github.sha }}

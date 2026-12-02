@@ -1,0 +1,39 @@
+name: Install ONNX Runtime
+description: >-
+  Installs the pinned ONNX Runtime into target/onnxruntime with `make onnxruntime-download`,
+  starting from a cached install when one exists.
+# The cache holds only target/onnxruntime, under a key made from the ONNX Runtime settings in
+# the Makefile and the download script, so a version or source change starts a new entry.
+# A restored install is not trusted as is: `make onnxruntime-download` accepts it only with the
+# stamp the script writes after a verified install and the library ORT_DYLIB_FILE names, and
+# reinstalls otherwise. The save runs right after that target succeeds, so only an install the
+# target accepted is stored, even when a later step of the job fails.
+runs:
+  using: composite
+  steps:
+    - name: Compute the ONNX Runtime cache key
+      id: key
+      shell: bash
+      run: |
+        settings=$(grep -E '^ORT_(VERSION|SOURCES|NUGET_SHA512|BASE) \?=' Makefile)
+        [ -n "$settings" ] || { echo "No ORT_* settings found in the Makefile" >&2; exit 1; }
+        hash=$( { echo "$settings"; cat scripts/download_onnxruntime.sh; } | git hash-object --stdin)
+        echo "key=onnxruntime-${RUNNER_OS}-${RUNNER_ARCH}-${hash}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore ONNX Runtime
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: target/onnxruntime
+        key: ${{ steps.key.outputs.key }}
+
+    - name: Install ONNX Runtime
+      shell: bash
+      run: make onnxruntime-download
+
+    - name: Save ONNX Runtime
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: target/onnxruntime
+        key: ${{ steps.key.outputs.key }}

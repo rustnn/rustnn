@@ -50,8 +50,23 @@ Download the pinned release. From the repository root with `make` installed:
 make onnxruntime-download          # into target/onnxruntime/
 ```
 
-Without `make`, fetch the same archive from the ONNX Runtime GitHub release
-`v1.29.0` and unpack it into `target/onnxruntime/`; the archive names are
+The target installs the release archive from GitHub. When that download fails it falls back
+to the `Microsoft.ML.OnnxRuntime` package on nuget.org. That package is checked against the
+SHA-512 that nuget.org publishes (`ORT_NUGET_SHA512` in the Makefile) and has no macOS x86_64
+library. `ORT_SOURCES=nuget` skips GitHub. Either way the result has the layout and file names
+below. The target fails if no source works, and an interrupted download never leaves a
+directory behind that a later run would accept.
+
+Without `make`, run the script directly (Git Bash on Windows):
+
+```bash
+ORT_NUGET_SHA512=<value from the Makefile> bash scripts/download_onnxruntime.sh \
+  1.29.0 target/onnxruntime onnxruntime-linux-x64-1.29.0.tgz \
+  target/onnxruntime/onnxruntime-linux-x64-1.29.0/lib/libonnxruntime.so.1.29.0
+```
+
+Or fetch the archive from the ONNX Runtime GitHub release `v1.29.0`, when it is available,
+and unpack it into `target/onnxruntime/`; the archive names are
 `onnxruntime-linux-x64-1.29.0.tgz`, `onnxruntime-osx-arm64-1.29.0.tgz` and
 `onnxruntime-win-x64-1.29.0.zip`:
 

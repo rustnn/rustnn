@@ -59,7 +59,7 @@ jobs:
             echo "unsupported runner OS: $RUNNER_OS" >&2
             exit 1
           fi
-          curl -sSL "https://github.com/google/flatbuffers/releases/download/${FLATC_VERSION}/${asset}" -o /tmp/flatc.zip
+          curl -fsSL "https://github.com/google/flatbuffers/releases/download/${FLATC_VERSION}/${asset}" -o /tmp/flatc.zip
           mkdir -p "$HOME/.local/bin"
           unzip -o /tmp/flatc.zip flatc -d "$HOME/.local/bin"
           chmod +x "$HOME/.local/bin/flatc"
@@ -254,11 +254,16 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
+            target/*
+            !target/onnxruntime
           key: ${{ runner.os }}-capi-examples-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Run capi tests
         run: cargo test -p rustnn -F capi,onnx-runtime capi --lib
+
+      - name: Install ONNX Runtime
+      # Cached separately from target/ and checked before use; see the action.
+        uses: ./.github/actions/onnxruntime
 
       - name: Build and run C and C++ API examples
         run: make capi-examples

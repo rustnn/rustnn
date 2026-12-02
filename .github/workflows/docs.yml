@@ -78,7 +78,7 @@ jobs:
 
       - name: Install flatc
         run: |
-          curl -sSL "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.clang++-18.zip" -o /tmp/flatc.zip
+          curl -fsSL "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.clang++-18.zip" -o /tmp/flatc.zip
           sudo unzip -o /tmp/flatc.zip flatc -d /usr/local/bin
           sudo chmod +x /usr/local/bin/flatc
           flatc --version

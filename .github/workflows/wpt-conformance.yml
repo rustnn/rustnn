@@ -59,7 +59,7 @@ jobs:
       - name: Install flatc
         if: matrix.backend.id == 'litert'
         run: |
-          curl -sSL "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.clang++-18.zip" -o /tmp/flatc.zip
+          curl -fsSL "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.clang++-18.zip" -o /tmp/flatc.zip
           sudo unzip -o /tmp/flatc.zip flatc -d /usr/local/bin
           sudo chmod +x /usr/local/bin/flatc
           flatc --version
@@ -77,8 +77,10 @@ jobs:
         with:
           # Cargo can reuse litert-sys build-script output without downloading
           # its libraries again. Restore both together to keep linker paths valid.
+          # `target/*`, not `target`: an exclusion only removes a matched child.
           path: |
-            target
+            target/*
+            !target/onnxruntime
             ${{ matrix.backend.id == 'litert' && '~/.cache/litert-sys' || '' }}
           key: ${{ runner.os }}-${{ runner.arch }}-wpt-${{ matrix.backend.id }}-cargo-v2-${{ hashFiles('Cargo.lock') }}
 
@@ -91,6 +93,11 @@ jobs:
       - name: Report skipped ONNX conformance run
         if: matrix.backend.id == 'onnx' && hashFiles('.github/onnxruntime-unavailable') != ''
         run: echo "::warning title=ONNX conformance skipped::.github/onnxruntime-unavailable is present, so the ONNX Runtime WPT run did not execute."
+
+      - name: Install ONNX Runtime
+        if: matrix.backend.id == 'onnx' && hashFiles('.github/onnxruntime-unavailable') == ''
+      # Cached separately from target/ and checked before use; see the action.
+        uses: ./.github/actions/onnxruntime
 
       - name: Run WPT conformance tests
         if: matrix.backend.id != 'burn-cpu' && (matrix.backend.id != 'onnx' || hashFiles('.github/onnxruntime-unavailable') == '')
