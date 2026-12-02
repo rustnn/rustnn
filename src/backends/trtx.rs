@@ -198,6 +198,8 @@ pub(crate) struct TrtxGraph<'context> {
     _engine: CudaEngine<'context>,
     cuda_stream: Arc<CudaStream>,
     cuda_graphs: HashMap<Vec<(bool, String, usize)>, CapturedCudaGraph>,
+    input_consumed: CudaEvent,
+    notification_stream: Arc<CudaStream>,
     inference_count: u64,
 }
 
@@ -205,10 +207,14 @@ struct CapturedCudaGraph {
     graph: sys::CUgraph,
     executable: sys::CUgraphExec,
     stream: Arc<CudaStream>,
+    inputs_reusable: CudaEvent,
 }
 
 impl CapturedCudaGraph {
-    fn finish_capture(stream: &Arc<CudaStream>) -> std::result::Result<Self, DriverError> {
+    fn finish_capture(
+        stream: &Arc<CudaStream>,
+        inputs_reusable: CudaEvent,
+    ) -> std::result::Result<Self, DriverError> {
         stream.context().bind_to_thread()?;
         let graph = unsafe { result::stream::end_capture(stream.cu_stream()) }?;
         if graph.is_null() {
@@ -227,6 +233,7 @@ impl CapturedCudaGraph {
             graph,
             executable: unsafe { executable.assume_init() },
             stream: Arc::clone(stream),
+            inputs_reusable,
         })
     }
 
@@ -234,6 +241,29 @@ impl CapturedCudaGraph {
         cuda_stream.context().bind_to_thread()?;
         unsafe { result::graph::launch(self.executable, cuda_stream.cu_stream()) }
     }
+}
+
+// Export TensorRT's captured input-consumed dependency as an event that streams
+// outside the CUDA graph can wait on. The notification branch rejoins the capture
+// stream, but its external event can fire before the remaining inference work.
+fn capture_input_notification(
+    inference_stream: &CudaStream,
+    notification_stream: &CudaStream,
+    input_consumed: &CudaEvent,
+    inputs_reusable: &CudaEvent,
+) -> std::result::Result<(), DriverError> {
+    notification_stream.wait(input_consumed)?;
+    // SAFETY: Both streams and events belong to the same context. The wait above
+    // joins notification_stream to the active capture before recording externally.
+    unsafe {
+        sys::cuEventRecordWithFlags(
+            inputs_reusable.cu_event(),
+            notification_stream.cu_stream(),
+            sys::CUevent_record_flags::CU_EVENT_RECORD_EXTERNAL as u32,
+        )
+        .result()?
+    };
+    inference_stream.join(notification_stream)
 }
 
 impl Drop for CapturedCudaGraph {
@@ -833,6 +863,14 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
                     .new_stream()
                     .map_err(|e| crate::error::Error::GraphBuildError { source: e.into() })?,
                 cuda_graphs: HashMap::new(),
+                input_consumed: self
+                    .cuda_context
+                    .new_event(None)
+                    .map_err(|e| crate::error::Error::GraphBuildError { source: e.into() })?,
+                notification_stream: self
+                    .cuda_context
+                    .new_stream()
+                    .map_err(|e| crate::error::Error::GraphBuildError { source: e.into() })?,
                 inference_count: 0,
             }),
             &graph,
@@ -1046,6 +1084,18 @@ impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
             self.events.push(event);
         }
 
+        // SAFETY: The graph owns this event for the execution context's lifetime.
+        // Dispatches on this context are serialized on inference_stream.
+        if !unsafe {
+            graph
+                .exec
+                .set_input_consumed_event(graph.input_consumed.cu_event().cast())
+        } {
+            return Err(Error::GraphDispatchError {
+                source: "TensorRT rejected the input-consumed event".into(),
+            });
+        }
+
         if cuda_graphs_enabled {
             io_pointers.sort_unstable();
             if let Some(cuda_graph) = graph.cuda_graphs.get(&io_pointers) {
@@ -1056,37 +1106,53 @@ impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
                 enqueue_inference_v3(&mut graph.exec, inference_stream)?;
             } else {
                 inference_stream.synchronize().to_dispatch_result()?;
+                let inputs_reusable = self.cuda_ctx.new_event(None).to_dispatch_result()?;
                 inference_stream
                     .begin_capture(sys::CUstreamCaptureMode::CU_STREAM_CAPTURE_MODE_THREAD_LOCAL)
                     .to_dispatch_result()?;
-                if let Err(source) = unsafe {
-                    graph
-                        .exec
-                        .enqueue_v3(inference_stream.cu_stream() as *mut c_void)
-                } {
+                let capture_result = (|| {
+                    enqueue_inference_v3(&mut graph.exec, inference_stream)?;
+                    capture_input_notification(
+                        inference_stream,
+                        &graph.notification_stream,
+                        &graph.input_consumed,
+                        &inputs_reusable,
+                    )
+                    .to_dispatch_result()
+                })();
+                if let Err(error) = capture_result {
                     if let Ok(captured_graph) =
                         unsafe { result::stream::end_capture(inference_stream.cu_stream()) }
                         && !captured_graph.is_null()
                     {
                         let _ = unsafe { result::graph::destroy(captured_graph) };
                     }
-                    return Err(crate::error::Error::GraphDispatchError {
-                        source: source.into(),
-                    });
+                    return Err(error);
                 }
                 let cuda_graph =
-                    CapturedCudaGraph::finish_capture(inference_stream).to_dispatch_result()?;
+                    CapturedCudaGraph::finish_capture(inference_stream, inputs_reusable)
+                        .to_dispatch_result()?;
                 cuda_graph.launch(inference_stream).to_dispatch_result()?;
-                graph.cuda_graphs.insert(io_pointers, cuda_graph);
+                graph.cuda_graphs.insert(io_pointers.clone(), cuda_graph);
             }
         } else {
             enqueue_inference_v3(&mut graph.exec, inference_stream)?;
         }
         graph.inference_count = graph.inference_count.saturating_add(1);
         let inference_done = inference_stream.record_event(None).to_dispatch_result()?;
-        // Later uploads must not overwrite inputs while inference still reads
-        // them; downloads must follow inference writes to outputs.
-        for tensor in inputs.values().chain(outputs.values()) {
+        let inputs_consumed = graph
+            .cuda_graphs
+            .get(&io_pointers)
+            .map_or(&graph.input_consumed, |capture| &capture.inputs_reusable);
+        // Uploads can reuse inputs as soon as TensorRT stops reading them.
+        for tensor in inputs.values() {
+            self.tensors[tensor.id]
+                .stream
+                .wait(inputs_consumed)
+                .to_dispatch_result()?;
+        }
+        // Outputs (including any tensor also bound as input) need full completion.
+        for tensor in outputs.values() {
             let cuda_tensor = &mut self.tensors[tensor.id];
             cuda_tensor
                 .stream
@@ -1254,6 +1320,72 @@ mod tests {
             panic!("Could not enqueue test gate: {status:?}");
         }
         gate
+    }
+
+    #[test]
+    fn captured_input_notification_precedes_inference_completion() {
+        use super::{CapturedCudaGraph, capture_input_notification};
+        use cudarc::driver::sys;
+        use std::{sync::mpsc, time::Duration};
+
+        let Some(device) = TrtxContext::list_devices().first().copied() else {
+            return;
+        };
+        let context = isolated_transfer_context(*device.as_trtx_device().unwrap());
+        let cuda = &context.cuda_ctx;
+        let inference = cuda.new_stream().unwrap();
+        let notification = cuda.new_stream().unwrap();
+        let input = cuda.new_stream().unwrap();
+        let consumed = cuda.new_event(None).unwrap();
+        let reusable = cuda.new_event(None).unwrap();
+        inference
+            .begin_capture(sys::CUstreamCaptureMode::CU_STREAM_CAPTURE_MODE_THREAD_LOCAL)
+            .unwrap();
+        // Stand in for TensorRT recording the event before its final kernels.
+        consumed.record(&inference).unwrap();
+        let gate = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        unsafe extern "C" fn wait_for_replay_release(data: *mut std::ffi::c_void) {
+            // SAFETY: The test retains the gate until the graph and its launches
+            // are destroyed. Replay borrows it instead of consuming a Box.
+            let gate = unsafe { &*data.cast::<TestGate>() };
+            drop(gate.1.wait_while(gate.0.lock().unwrap(), |v| !*v).unwrap());
+        }
+        // SAFETY: The captured callback borrows gate, which outlives the graph.
+        unsafe {
+            sys::cuLaunchHostFunc(
+                inference.cu_stream(),
+                Some(wait_for_replay_release),
+                std::sync::Arc::as_ptr(&gate).cast_mut().cast(),
+            )
+        }
+        .result()
+        .unwrap();
+        capture_input_notification(&inference, &notification, &consumed, &reusable).unwrap();
+        let capture = CapturedCudaGraph::finish_capture(&inference, reusable).unwrap();
+
+        // Exercise replay as well as the first launch, reusing the captured event.
+        for _ in 0..2 {
+            *gate.0.lock().unwrap() = false;
+            capture.launch(&inference).unwrap();
+            let done = inference.record_event(None).unwrap();
+            input.wait(&capture.inputs_reusable).unwrap();
+            let (sender, receiver) = mpsc::channel();
+            let input = input.clone();
+            let worker = std::thread::spawn(move || {
+                sender.send(input.synchronize()).unwrap();
+            });
+            let returned = receiver.recv_timeout(Duration::from_secs(10));
+            let inference_finished = done.try_is_complete().unwrap();
+            // Always release the GPU callback, even if early notification failed.
+            *gate.0.lock().unwrap() = true;
+            gate.1.notify_all();
+            worker.join().unwrap();
+            inference.synchronize().unwrap();
+            returned
+                .expect("input reuse waited for inference completion")
+                .unwrap();
+            assert!(!inference_finished);
+        }
     }
 
     #[test]
