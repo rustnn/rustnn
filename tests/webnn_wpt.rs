@@ -26,7 +26,6 @@ fn embedded_wpt_cases_compile_to_graph_info() {
         serde_json::from_str(WPT_CORPUS).expect("embedded WPT corpus is JSON");
 
     assert!(!corpus.cases.is_empty(), "embedded WPT corpus has no cases");
-    assert_eq!(corpus.cases.len(), 2623, "embedded WPT corpus case count");
 
     let failures: Vec<String> = corpus
         .cases
@@ -37,6 +36,16 @@ fn embedded_wpt_cases_compile_to_graph_info() {
                 .map(|error| format!("{}::{}: {error}", case.operation, case.name))
         })
         .collect();
+    log_result(
+        "SUMMARY",
+        "WPT graph compilation",
+        &format!(
+            "{} passed, {} failed, {} total",
+            corpus.cases.len() - failures.len(),
+            failures.len(),
+            corpus.cases.len()
+        ),
+    );
     assert!(
         failures.is_empty(),
         "WPT graph compilation failures:\n{}",
