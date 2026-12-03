@@ -5477,12 +5477,10 @@ dependencies = [
 [[package]]
 name = "webnn-graph"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3045dd969f9cdc251c7ff43a0b465008a657eeeadac3ff4cf0bf8932370e53c"
+source = "git+https://github.com/rebeckerspecialties/webnn-graph?rev=a4472a9#a4472a97a71839e4aae35bf957010dec7a7966c7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "clap",
  "half",
  "pest",
  "pest_derive",
