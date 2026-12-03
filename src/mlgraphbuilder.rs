@@ -8,6 +8,8 @@
 //! required operands and arguments; optional operand fields use [`crate::operator_options::OperandIndex`].
 //! Shape inference runs when an operation is recorded, so shape errors surface immediately as
 //! [`GraphBuilderError::ShapeInferenceError`].
+//! Axis bounds and duplicate axes are checked before shape inference, including for
+//! dynamic shapes. These checks also apply when operand type checks are bypassed.
 //! Allowed operand types and `SameAs` relationships are checked centrally; violations
 //! return [`GraphBuilderError::AllowedDataTypes`]. The context's
 //! [`crate::mlcontextoptions::MLContextOptions::with_rustnn_bypass_allowed_data_types_checks`]
@@ -1437,6 +1439,132 @@ fn infer_descriptors_unchecked(
     }
 }
 
+fn check_axis(axis: u32, rank: usize) -> std::result::Result<(), GraphError> {
+    if axis as usize >= rank {
+        return Err(GraphError::ShapeInferenceFailed {
+            reason: format!("Axis {axis} out of bounds for rank {rank}"),
+        });
+    }
+    Ok(())
+}
+
+fn check_axes(axes: &[u32], rank: usize) -> std::result::Result<(), GraphError> {
+    for (index, &axis) in axes.iter().enumerate() {
+        check_axis(axis, rank)?;
+        if axes[..index].contains(&axis) {
+            return Err(GraphError::ShapeInferenceFailed {
+                reason: format!("Duplicate axis {axis}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Input operand IDs must have been validated before calling this function.
+fn validate_operation_axes(
+    operation: &Operation,
+    graph: &GraphInfo,
+) -> std::result::Result<(), GraphError> {
+    let rank = |input: u32| graph.operands[input as usize].descriptor.shape.len();
+    match operation {
+        Operation::ArgMin { input, axis, .. }
+        | Operation::ArgMax { input, axis, .. }
+        | Operation::Softmax { input, axis, .. }
+        | Operation::CumulativeSum { input, axis, .. } => check_axis(*axis, rank(*input)),
+        Operation::BatchNormalization { input, options, .. } => {
+            check_axis(options.as_ref().map_or(1, |o| o.axis), rank(*input))
+        }
+        Operation::Gather { input, options, .. }
+        | Operation::GatherElements { input, options, .. } => {
+            check_axis(options.as_ref().map_or(0, |o| o.axis), rank(*input))
+        }
+        Operation::ScatterElements { input, options, .. } => {
+            check_axis(options.as_ref().map_or(0, |o| o.axis), rank(*input))
+        }
+        Operation::Split { input, options, .. } => {
+            check_axis(options.as_ref().map_or(0, |o| o.axis), rank(*input))
+        }
+        Operation::Concat { inputs, axis, .. } => {
+            let Some(&first) = inputs.first() else {
+                return Err(GraphError::ShapeInferenceFailed {
+                    reason: "Concat requires at least one input".into(),
+                });
+            };
+            // Preserve rustnn's scalar concatenation extension (axis 0).
+            let scalar_concat = inputs.iter().all(|&input| rank(input) == 0);
+            check_axis(*axis, if scalar_concat { 1 } else { rank(first) })
+        }
+        Operation::LayerNormalization { input, options, .. } => check_axes(
+            options
+                .as_ref()
+                .and_then(|o| o.axes.as_deref())
+                .unwrap_or(&[]),
+            rank(*input),
+        ),
+        Operation::Reverse { input, options, .. } => check_axes(
+            options
+                .as_ref()
+                .and_then(|o| o.axes.as_deref())
+                .unwrap_or(&[]),
+            rank(*input),
+        ),
+        Operation::ReduceSum { input, options, .. }
+        | Operation::ReduceMean { input, options, .. }
+        | Operation::ReduceMax { input, options, .. }
+        | Operation::ReduceMin { input, options, .. }
+        | Operation::ReduceProduct { input, options, .. }
+        | Operation::ReduceL1 { input, options, .. }
+        | Operation::ReduceL2 { input, options, .. }
+        | Operation::ReduceLogSum { input, options, .. }
+        | Operation::ReduceLogSumExp { input, options, .. }
+        | Operation::ReduceSumSquare { input, options, .. } => check_axes(
+            options
+                .as_ref()
+                .and_then(|o| o.axes.as_deref())
+                .unwrap_or(&[]),
+            rank(*input),
+        ),
+        Operation::Squeeze { input, options, .. } => check_axes(
+            options.as_ref().map_or(&[], |o| o.axes.as_slice()),
+            rank(*input),
+        ),
+        Operation::Unsqueeze { input, options, .. } => {
+            let axes = options.as_ref().map_or(&[][..], |o| o.axes.as_slice());
+            check_axes(axes, rank(*input) + axes.len())
+        }
+        Operation::Transpose { input, options, .. } => {
+            let axes = options
+                .as_ref()
+                .map_or(&[][..], |o| o.permutation.as_slice());
+            // Empty is the existing API's sentinel for the default permutation.
+            if !axes.is_empty() && axes.len() != rank(*input) {
+                return Err(GraphError::ShapeInferenceFailed {
+                    reason: format!(
+                        "Permutation length {} must equal rank {}",
+                        axes.len(),
+                        rank(*input)
+                    ),
+                });
+            }
+            check_axes(axes, rank(*input))
+        }
+        Operation::Resample2d { input, options, .. } => {
+            let axes = options.as_ref().map_or(&[][..], |o| o.axes.as_slice());
+            // Empty is the existing API's sentinel for the default spatial axes.
+            if axes.is_empty() {
+                return Ok(());
+            }
+            if axes.len() != 2 {
+                return Err(GraphError::ShapeInferenceFailed {
+                    reason: "Resample2d axes must have length 2".into(),
+                });
+            }
+            check_axes(axes, rank(*input))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Canonical operation inference used by every graph construction path.
 ///
 /// The operation must already contain its prospective output ids. No graph
@@ -1456,6 +1584,13 @@ pub(crate) fn infer_operation_descriptors(
         bypass_allowed_data_types_checks,
         allow_int4_uint4,
     )?;
+    validate_operation_axes(operation, graph).map_err(|source| {
+        Box::new(ShapeInferenceError::InferError {
+            op_name: operation.op_type(),
+            operation: operation.clone(),
+            source,
+        })
+    })?;
     let descriptors = infer_descriptors_unchecked(operation, graph)?;
     if !bypass_allowed_data_types_checks {
         crate::operation_type_support::check_output_data_types(
@@ -3395,6 +3530,204 @@ mod test {
         },
         operators::Operation,
     };
+
+    #[test]
+    fn operation_axes_validate_before_inference() {
+        use crate::graph::{DataType, Dimension, DynamicDimension, OperandDescriptor};
+        use crate::graph_recorder::GraphRecorder;
+        use serde_json::json;
+
+        let single_axis_ops = [
+            "softmax",
+            "cumulativeSum",
+            "argMin",
+            "argMax",
+            "concat",
+            "batchNormalization",
+            "gather",
+            "gatherElements",
+            "scatterElements",
+            "split",
+        ];
+        let axes_ops = [
+            "layerNormalization",
+            "reverse",
+            "reduceSum",
+            "reduceMean",
+            "reduceMax",
+            "reduceMin",
+            "reduceProduct",
+            "reduceL1",
+            "reduceL2",
+            "reduceLogSum",
+            "reduceLogSumExp",
+            "reduceSumSquare",
+            "squeeze",
+            "unsqueeze",
+            "resample2d",
+        ];
+        for dynamic in [false, true] {
+            let mut recorder = GraphRecorder::new().with_bypass_allowed_data_types_checks(true);
+            let dim = if dynamic {
+                Dimension::Dynamic(DynamicDimension {
+                    name: "n".into(),
+                    max_size: 4,
+                })
+            } else {
+                Dimension::Static(4)
+            };
+            let input = recorder.add_input(
+                "input".into(),
+                OperandDescriptor {
+                    data_type: DataType::Float32,
+                    shape: vec![dim; 2],
+                    pending_permutation: vec![],
+                },
+            );
+            for name in single_axis_ops {
+                for axis in [2, u32::MAX] {
+                    let op = Operation::from_json_attributes(
+                        name,
+                        &[input, input, input],
+                        &[1],
+                        &json!({"axis": axis, "splits": [4]}),
+                    )
+                    .unwrap();
+                    let error = recorder.record_operation(op, None).unwrap_err();
+                    assert!(
+                        error.to_string().contains("out of bounds"),
+                        "{name}: {error}"
+                    );
+                    assert!(recorder.graph().operations.is_empty());
+                    assert_eq!(recorder.graph().operands.len(), 1);
+                }
+            }
+            for name in axes_ops.into_iter().chain(["transpose"]) {
+                // Unsqueeze checks output rank (2 + 2), hence use 4 for the boundary.
+                let boundary = if name == "unsqueeze" { 4 } else { 2 };
+                for axes in [[0, boundary], [0, u32::MAX], [0, 0]] {
+                    let key = if name == "transpose" {
+                        "permutation"
+                    } else {
+                        "axes"
+                    };
+                    let op =
+                        Operation::from_json_attributes(name, &[input], &[1], &json!({key: axes}))
+                            .unwrap();
+                    let error = recorder.record_operation(op, None).unwrap_err();
+                    assert!(
+                        error.to_string().contains(if axes == [0, 0] {
+                            "Duplicate axis"
+                        } else {
+                            "out of bounds"
+                        }),
+                        "{name}: {error}"
+                    );
+                }
+            }
+            // Rejection does not mutate the graph; a subsequent valid axis succeeds.
+            recorder
+                .record_operation(
+                    Operation::Softmax {
+                        input,
+                        axis: 1,
+                        options: None,
+                        outputs: vec![1],
+                    },
+                    None,
+                )
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn operation_axes_preserve_defaults_empty_lists_and_output_rank() {
+        use crate::operator_options::*;
+        let mut builder = MLGraphBuilder::new_uncompiled();
+        let input = builder
+            .input(
+                "input",
+                &MLOperandDescriptor::new(
+                    crate::operator_enums::MLOperandDataType::Float32,
+                    vec![1, 1],
+                ),
+            )
+            .unwrap();
+        builder.reverse(input).unwrap();
+        builder
+            .reverse_with_options(
+                input,
+                MLReverseOptions {
+                    axes: Some(vec![]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        builder.layer_normalization(input).unwrap();
+        builder
+            .layer_normalization_with_options(
+                input,
+                MLLayerNormalizationOptions {
+                    axes: Some(vec![]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        builder
+            .reduce_sum_with_options(
+                input,
+                MLReduceOptions {
+                    axes: Some(vec![]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        builder.transpose(input).unwrap();
+        builder.squeeze(input).unwrap();
+        builder
+            .unsqueeze_with_options(
+                input,
+                MLUnsqueezeOptions {
+                    axes: vec![2],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(
+            builder
+                .transpose_with_options(
+                    input,
+                    MLTransposeOptions {
+                        permutation: vec![0],
+                        ..Default::default()
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            builder
+                .resample2d_with_options(
+                    input,
+                    MLResample2dOptions {
+                        axes: vec![0],
+                        ..Default::default()
+                    }
+                )
+                .is_err()
+        );
+        let scalar = builder
+            .input(
+                "scalar",
+                &MLOperandDescriptor::new(
+                    crate::operator_enums::MLOperandDataType::Float32,
+                    vec![],
+                ),
+            )
+            .unwrap();
+        assert!(builder.softmax(scalar, 0).is_err());
+        builder.concat(&[scalar, scalar], 0).unwrap();
+        assert!(builder.concat(&[], 0).is_err());
+    }
 
     #[test]
     fn concat_reports_mismatched_input_types() {
