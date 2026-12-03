@@ -13,7 +13,7 @@ use crate::backends::webnn::api_generated::{
 };
 use crate::converters::operand_name;
 use crate::graph::Dimension;
-use crate::operator_enums::MLPaddingMode;
+use crate::operator_enums::{MLInputOperandLayout, MLPaddingMode};
 use crate::operator_options::{
     MLArgMinMaxOptions, MLBatchNormalizationOptions, MLClampOptions, MLConv2dOptions,
     MLConvTranspose2dOptions, MLCumulativeSumOptions, MLDimension, MLEluOptions, MLGatherOptions,
@@ -1584,7 +1584,7 @@ fn to_conv2d_options(
         if let Some(bias) = options.bias {
             opts.set_bias(get_operand(operands, bias))
         }
-        opts.set_input_layout(to_input_layout(options.input_layout.as_str())?);
+        opts.set_input_layout(to_input_operand_layout(options.input_layout));
         opts.set_filter_layout(to_filter_operand_layout(options.filter_layout));
     }
 
@@ -1610,7 +1610,7 @@ fn to_conv_transpose2d_options(
         if let Some(bias) = options.bias {
             opts.set_bias(get_operand(operands, bias))
         }
-        opts.set_input_layout(to_input_layout(options.input_layout.as_str())?);
+        opts.set_input_layout(to_input_operand_layout(options.input_layout));
         if !options.output_padding.is_empty() {
             opts.set_output_padding(&u32_slice_to_js(&options.output_padding));
         }
@@ -2032,16 +2032,25 @@ fn dtype_to_dtype(dtype: DataType) -> Result<MlOperandDataType> {
         DataType::Uint8 => MlOperandDataType::Uint8,
         DataType::Int64 => MlOperandDataType::Int64,
         DataType::Uint64 => MlOperandDataType::Uint64,
-        DataType::Bfloat16 | DataType::Float8e4m3 | DataType::Int4 | DataType::Uint4 => {
+        DataType::Bfloat16 => MlOperandDataType::Bfloat16,
+        DataType::Float8e4m3 => MlOperandDataType::Float8e4m3,
+        DataType::Int4 | DataType::Uint4 => {
             return Err(WebNNConverterError::UnsupportedDataType(dtype))?;
         }
     })
 }
 
+fn to_input_operand_layout(layout: MLInputOperandLayout) -> MlInputOperandLayout {
+    match layout {
+        MLInputOperandLayout::Nchw => MlInputOperandLayout::Nchw,
+        MLInputOperandLayout::Nhwc => MlInputOperandLayout::Nhwc,
+    }
+}
+
 fn to_input_layout(input_layout: &str) -> Result<MlInputOperandLayout> {
     Ok(match input_layout {
-        "nchw" => MlInputOperandLayout::Nchw,
-        "nhwc" => MlInputOperandLayout::Nhwc,
+        "nchw" => to_input_operand_layout(MLInputOperandLayout::Nchw),
+        "nhwc" => to_input_operand_layout(MLInputOperandLayout::Nhwc),
         _ => {
             return Err(GraphError::ConversionFailed {
                 format: "webnn".to_string(),

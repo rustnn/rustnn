@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::*;
 #[cfg(web_sys_unstable_apis)]
 #[wasm_bindgen]
 extern "C" {
-    # [wasm_bindgen (extends = :: js_sys :: Object , js_name = ML , typescript_type = "ML")]
+    #[wasm_bindgen(extends = "::js_sys::Object", js_name = "ML", typescript_type = "ML")]
     #[derive(Debug, Clone, PartialEq, Eq)]
     #[doc = "The `Ml` class."]
     #[doc = ""]
@@ -18,7 +18,7 @@ extern "C" {
     pub type Ml;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlContext")]
-    # [wasm_bindgen (method , structural , js_class = "ML" , js_name = createContext)]
+    #[wasm_bindgen(method, js_class = "ML", js_name = "createContext")]
     #[doc = "The `createContext()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/ML/createContext)"]
@@ -30,7 +30,7 @@ extern "C" {
     pub fn create_context(this: &Ml) -> ::js_sys::Promise<MlContext>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlContext", feature = "MlContextOptions",))]
-    # [wasm_bindgen (method , structural , js_class = "ML" , js_name = createContext)]
+    #[wasm_bindgen(method, js_class = "ML", js_name = "createContext")]
     #[doc = "The `createContext()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/ML/createContext)"]
@@ -45,7 +45,7 @@ extern "C" {
     ) -> ::js_sys::Promise<MlContext>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "GpuDevice", feature = "MlContext",))]
-    # [wasm_bindgen (method , structural , js_class = "ML" , js_name = createContext)]
+    #[wasm_bindgen(method, js_class = "ML", js_name = "createContext")]
     #[doc = "The `createContext()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/ML/createContext)"]
