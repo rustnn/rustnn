@@ -30,7 +30,7 @@
 //!
 //! Lowered literally, CoreML evaluates the chain when it compiles or loads the model and
 //! keeps a float copy of every weight. This prepass, which runs after
-//! [`super::coreml_constant_fold`] on the same copy of the [`GraphInfo`], replaces each
+//! [`super::coreml_constant_fold`] on the same [`GraphInfo`], replaces each
 //! such chain by one `dequantizeLinear(q, scale [n', g'], zeroPoint [n', g'])` over
 //! constants and tells the lowering, through [`BlockwiseConstants`], to emit it as MIL
 //! `constexpr_blockwise_shift_scale` (iOS 18 operation set). The stored bytes stay int8 or
@@ -1785,6 +1785,48 @@ mod tests {
             outputs.insert("next_state", carried_state(&mut builder));
         }
         lower(&builder.finish_graph_info(&outputs).unwrap())
+    }
+
+    /// The in-place conversion that a build with large weights uses returns the borrowing
+    /// conversion's model and weight file, through the constant fold and the blockwise
+    /// rewrite, and leaves the caller's graph rewritten.
+    #[test]
+    fn the_in_place_conversion_matches_the_borrowing_one() {
+        use crate::converters::CoremlMlProgramConverter;
+        use crate::mlcontextoptions::CoremlFloat16Precision::Native;
+        use crate::protos::coreml::specification::Model;
+        use prost::Message;
+
+        let mut builder = MLGraphBuilder::new_uncompiled();
+        let built = chain(
+            &mut builder,
+            DataType::Uint8,
+            DataType::Float16,
+            Some(128.0),
+            [64, 2, 32],
+        );
+        let (_, y) = projection(&mut builder, built.weight, 64);
+        let outputs = MLNamedOperands::from([("y", y)]);
+        let graph = builder.finish_graph_info(&outputs).unwrap();
+
+        let borrowed = CoremlMlProgramConverter
+            .convert_with_carried_state(&graph, Native, &[])
+            .unwrap();
+        let mut owned = graph.clone();
+        let (data, weights) = CoremlMlProgramConverter
+            .convert_owned(&mut owned, Native, &[])
+            .unwrap();
+        // prost serializes the MIL argument maps in HashMap order: compare decoded models.
+        assert_eq!(
+            Model::decode(data.as_slice()).unwrap(),
+            Model::decode(borrowed.data.as_slice()).unwrap()
+        );
+        assert_eq!(
+            weights.map(|blob| blob.into_bytes().unwrap()),
+            borrowed.weights_data
+        );
+        assert!(operation_types(&owned).contains(&"dequantizeLinear"));
+        assert!(!operation_types(&graph).contains(&"dequantizeLinear"));
     }
 
     #[test]
