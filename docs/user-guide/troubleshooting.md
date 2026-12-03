@@ -1,5 +1,12 @@
 # Troubleshooting
 
+`HostBufferContextMismatch` means a host buffer ID was used with a different context
+from the one that allocated it. Create and access the buffer through the same
+`MLContext`. A handle may outlive that context, but its storage cannot be accessed
+through another context. `HostBufferError` reports allocation, lookup or timeline
+synchronization failures; failed synchronization returns no host reference.
+
+
 Errors you are likely to meet, what causes them, and where to look. Error types are described
 in the [error reference](https://rustnn.github.io/rustnn/api/rustnn/error/); `RUST_LOG=debug` adds the backend's own log
 lines to most of these situations. CLI errors use indented causal chains, not execution stack
