@@ -274,44 +274,6 @@ pub struct Operand {
     pub name: Option<String>,
 }
 
-/// Resolves constant references to bytes for graph conversion.
-pub trait WeightsContext<'context> {
-    /// Resolves the reference for a constant operand.
-    fn resolve(
-        &mut self,
-        constant_ref: &'context ConstantReference,
-        descriptor: &OperandDescriptor,
-        id: u32,
-    ) -> crate::error::Result<&'context [u8]>;
-}
-/// Resolves inline constant data without performing I/O.
-pub struct DefaultWeightsContext {}
-
-impl<'context> WeightsContext<'context> for DefaultWeightsContext {
-    fn resolve(
-        &mut self,
-        constant: &'context ConstantReference,
-        _descriptor: &OperandDescriptor,
-        id: u32,
-    ) -> crate::error::Result<&'context [u8]> {
-        match constant {
-            ConstantReference::OwnedData(ConstantData { data, .. }) => Ok(data),
-            ConstantReference::UrlRef(_)
-            | ConstantReference::FileRef(_)
-            | ConstantReference::OffsetRef(_)
-            | ConstantReference::StringRef(_)
-            | ConstantReference::IdRef(_)
-            | ConstantReference::Missing => {
-                Err(crate::error::GraphBuilderError::UnresolvedConstant {
-                    id,
-                    constant_ref: constant.clone(),
-                }
-                .into())
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, Hash)]
 /// An external tensor byte range addressed by URL.
 pub struct UrlRef {
@@ -369,7 +331,7 @@ pub struct OffsetRef {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Hash)]
 /// A tensor handle in the graph context.
-pub struct IdRef {
+pub struct TensorId {
     /// Context-local tensor identifier.
     pub id: u64,
     #[serde(default)]
@@ -400,7 +362,7 @@ pub enum ConstantReference {
     /// Named external tensor awaiting resolution.
     StringRef(StringRef),
     /// Tensor allocated by the graph context.
-    IdRef(IdRef),
+    TensorId(TensorId),
     /// No data source has been supplied.
     Missing,
 }
@@ -421,20 +383,18 @@ impl ConstantReference {
     }
 
     /// Returns the tensor handle reference, if present.
-    pub fn as_id_ref(&self) -> Option<&IdRef> {
-        if let Self::IdRef(v) = self {
+    pub fn as_tensor_id(&self) -> Option<&TensorId> {
+        if let Self::TensorId(v) = self {
             Some(v)
         } else {
             None
         }
     }
 
-    /// Returns `true` if the constant reference is [`IdRef`].
-    ///
-    /// [`IdRef`]: ConstantReference::IdRef
+    /// Returns `true` if the constant reference is [`ConstantReference::TensorId`].
     #[must_use]
-    pub fn is_id_ref(&self) -> bool {
-        matches!(self, Self::IdRef(..))
+    pub fn is_tensor_id(&self) -> bool {
+        matches!(self, Self::TensorId(..))
     }
 }
 
@@ -461,18 +421,25 @@ pub struct GraphInfo {
 }
 
 impl GraphInfo {
-    /// The operand with index `id`, if it exists.
+    /// Returns the inline bytes for the constant operand with index `id`.
     pub fn constant_data(&self, id: u32) -> crate::error::Result<&[u8]> {
+        use crate::error::GraphBuilderError;
+
         let constant = self
             .constant_operand_ids_to_handles
             .get(&id)
-            .ok_or(crate::error::GraphBuilderError::MissingConstantId { id })?;
-        let descriptor = &self
-            .operands
+            .ok_or(GraphBuilderError::MissingConstantId { id })?;
+        self.operands
             .get(id as usize)
-            .ok_or(crate::error::GraphBuilderError::MissingConstantId { id })?
-            .descriptor;
-        DefaultWeightsContext {}.resolve(constant, descriptor, id)
+            .ok_or(GraphBuilderError::MissingConstantId { id })?;
+        let data =
+            constant
+                .as_owned_data()
+                .ok_or_else(|| GraphBuilderError::UnresolvedConstant {
+                    id,
+                    constant_ref: constant.clone(),
+                })?;
+        Ok(data.data.as_slice())
     }
 
     /// Resolves all [`ConstantReference::StringRef`] entries against a safetensors file.
@@ -597,22 +564,6 @@ impl GraphInfo {
         self.constant_operand_ids_to_handles.insert(id, reference);
 
         Ok(id)
-    }
-
-    /// Resolves a constant using a caller-supplied context.
-    pub fn resolve_constant<'context>(
-        &'context self,
-        id: u32,
-        context: &mut (impl WeightsContext<'context> + 'context),
-    ) -> crate::error::Result<&'context [u8]> {
-        let constant = self.constant_operand_ids_to_handles.get(&id);
-        let Some(constant) = constant else {
-            return Err(crate::error::GraphBuilderError::MissingConstantId { id }.into());
-        };
-        let Some(operand) = self.operands.get(id as usize) else {
-            return Err(crate::error::GraphBuilderError::MissingConstantId { id }.into());
-        };
-        context.resolve(constant, &operand.descriptor, id)
     }
 
     /// Returns the operand with this index, if present.
