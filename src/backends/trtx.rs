@@ -196,8 +196,16 @@ pub(crate) struct TrtxGraph<'context> {
     exec: ExecutionContext<'context>,
     _engine: CudaEngine<'context>,
     cuda_stream: Arc<CudaStream>,
-    cuda_graphs: HashMap<Vec<(bool, String, usize)>, CapturedCudaGraph>,
+    cuda_graphs: HashMap<Vec<CudaGraphBinding>, CapturedCudaGraph>,
     inference_count: u64,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct CudaGraphBinding {
+    name: String,
+    device_address: usize,
+    // set shape for inputs, None for output
+    input_shape: Option<Vec<u64>>,
 }
 
 struct CapturedCudaGraph {
@@ -839,7 +847,8 @@ impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
         // TODO: set shape for dynamic networks and validate shape of input/output
         // tensors with what the network expect (done automatically by setting io_shapes?)
         let cuda_graphs_enabled = self.options.cuda_graphs;
-        let mut io_pointers = if cuda_graphs_enabled {
+        // The input and output maps each iterate in name order.
+        let mut cuda_graph_key = if cuda_graphs_enabled {
             Vec::with_capacity(inputs.len() + outputs.len())
         } else {
             Vec::new()
@@ -849,7 +858,11 @@ impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
 
             let (ptr, _) = cuda_tensor.memory.device_ptr_mut(&cuda_tensor.stream);
             if cuda_graphs_enabled {
-                io_pointers.push((false, (*input).to_owned(), ptr as usize));
+                cuda_graph_key.push(CudaGraphBinding {
+                    name: (*input).to_owned(),
+                    device_address: ptr as usize,
+                    input_shape: Some(tensor.shape().to_vec()),
+                });
             }
             unsafe {
                 graph
@@ -866,7 +879,12 @@ impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
 
             let (ptr, _) = cuda_tensor.memory.device_ptr_mut(&cuda_tensor.stream);
             if cuda_graphs_enabled {
-                io_pointers.push((true, (*output).to_owned(), ptr as usize));
+                cuda_graph_key.push(CudaGraphBinding {
+                    name: (*output).to_owned(),
+                    device_address: ptr as usize,
+                    // output shapes should be directly dependent on input shapes
+                    input_shape: None,
+                });
             }
             unsafe {
                 graph
@@ -880,8 +898,7 @@ impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
         }
 
         if cuda_graphs_enabled {
-            io_pointers.sort_unstable();
-            if let Some(cuda_graph) = graph.cuda_graphs.get(&io_pointers) {
+            if let Some(cuda_graph) = graph.cuda_graphs.get(&cuda_graph_key) {
                 cuda_graph.launch(inference_stream).to_dispatch_result()?;
             } else if graph.inference_count == 0 {
                 // TensorRT-RTX performs setup and JIT work on the first enqueue. Run that
@@ -910,7 +927,7 @@ impl<'context> MLBackendContext<'context> for TrtxContext<'context> {
                 let cuda_graph =
                     CapturedCudaGraph::finish_capture(inference_stream).to_dispatch_result()?;
                 cuda_graph.launch(inference_stream).to_dispatch_result()?;
-                graph.cuda_graphs.insert(io_pointers, cuda_graph);
+                graph.cuda_graphs.insert(cuda_graph_key, cuda_graph);
             }
         } else {
             enqueue_inference_v3(&mut graph.exec, inference_stream)?;
