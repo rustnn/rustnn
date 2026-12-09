@@ -2747,8 +2747,8 @@ impl<'context, 'builder> MLGraphBuilder<'context, 'builder> {
         filter
     );
 
-    /// Splits `input` along axis 0 into pieces of the given sizes; `splits` must sum to the
-    /// dimension. <https://www.w3.org/TR/webnn/#api-mlgraphbuilder-split>
+    /// Splits `input` along axis 0 into pieces of the given sizes. The sizes must be nonempty
+    /// and sum to the dimension. <https://www.w3.org/TR/webnn/#api-mlgraphbuilder-split>
     pub fn split(&mut self, input: MLOperand, splits: &[u32]) -> Result<Vec<MLOperand>> {
         self.split_with_options(input, splits, MLSplitOptions::default())
     }
@@ -2779,6 +2779,7 @@ impl<'context, 'builder> MLGraphBuilder<'context, 'builder> {
     }
 
     /// Splits `input` into `num_splits` equal pieces along the axis of the options.
+    /// The count must be positive and divide the axis size evenly.
     /// <https://www.w3.org/TR/webnn/#api-mlgraphbuilder-split>
     pub fn split_equal_with_options(
         &mut self,
