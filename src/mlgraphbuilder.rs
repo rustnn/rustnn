@@ -8,7 +8,7 @@
 //! required operands and arguments; optional operand fields use [`crate::operator_options::OperandIndex`].
 //! Shape inference runs when an operation is recorded, so shape errors surface immediately as
 //! [`GraphBuilderError::ShapeInferenceError`].
-//! Axis bounds and duplicate axes are checked before shape inference, including for
+//! Axis bounds and duplicate axes are checked when operations are recorded, including for
 //! dynamic shapes. These checks also apply when operand type checks are bypassed.
 //! Allowed operand types and `SameAs` relationships are checked centrally; violations
 //! return [`GraphBuilderError::AllowedDataTypes`]. The context's
@@ -45,13 +45,14 @@ use crate::operator_options::{
     MLUnsqueezeOptions, OperandIndex,
 };
 use crate::shape_inference::{
-    ReduceOptions, SplitSpec, infer_concat_shape_dimensions, infer_conv_transpose2d_shape,
-    infer_conv2d_shape, infer_expand_shape_dimensions, infer_gather_shape_dimensions,
-    infer_gemm_shape_dimensions, infer_matmul_shape_dimensions, infer_pad_shape,
-    infer_pool2d_shape_dimensions, infer_prelu_shape, infer_reduce_shape_dimensions,
-    infer_resample2d_shape, infer_scatter_elements_shape, infer_scatter_nd_shape,
-    infer_slice_shape, infer_split_shapes, infer_squeeze_shape, infer_tile_shape,
-    infer_transpose_shape_dimensions, infer_triangular_shape, infer_unsqueeze_shape_dimensions,
+    ReduceOptions, SplitSpec, check_axes, check_axis, infer_concat_shape_dimensions,
+    infer_conv_transpose2d_shape, infer_conv2d_shape, infer_expand_shape_dimensions,
+    infer_gather_shape_dimensions, infer_gemm_shape_dimensions, infer_matmul_shape_dimensions,
+    infer_pad_shape, infer_pool2d_shape_dimensions, infer_prelu_shape,
+    infer_reduce_shape_dimensions, infer_resample2d_shape, infer_scatter_elements_shape,
+    infer_scatter_nd_shape, infer_slice_shape, infer_split_shapes, infer_squeeze_shape,
+    infer_tile_shape, infer_transpose_shape_dimensions, infer_triangular_shape,
+    infer_unsqueeze_shape_dimensions,
 };
 use crate::webnn_json::to_graph_json;
 use crate::{DataType, Operand, OperandDescriptor, OperandKind, Operation};
@@ -527,7 +528,7 @@ fn argminmax_shape(
         keep_dimensions: opts.keep_dimensions,
     };
     let shape = infer_shape_err(
-        "reduce",
+        operation.op_type(),
         operation,
         infer_reduce_shape_dimensions(&operand.descriptor.shape, &reduce_opts),
     )?;
@@ -556,7 +557,7 @@ fn reduce_shape(
         keep_dimensions: opts.keep_dimensions,
     };
     let shape = infer_shape_err(
-        "reduce",
+        operation.op_type(),
         operation,
         infer_reduce_shape_dimensions(&operand.descriptor.shape, &reduce_opts),
     )?;
@@ -1439,23 +1440,6 @@ fn infer_descriptors_unchecked(
     }
 }
 
-fn check_axis(axis: u32, rank: usize) -> std::result::Result<(), GraphError> {
-    if axis as usize >= rank {
-        return Err(GraphError::AxisOutOfBounds { axis, rank });
-    }
-    Ok(())
-}
-
-fn check_axes(axes: &[u32], rank: usize) -> std::result::Result<(), GraphError> {
-    for (index, &axis) in axes.iter().enumerate() {
-        check_axis(axis, rank)?;
-        if axes[..index].contains(&axis) {
-            return Err(GraphError::DuplicateAxis { axis });
-        }
-    }
-    Ok(())
-}
-
 /// Input operand IDs must have been validated before calling this function.
 fn validate_operation_axes(
     operation: &Operation,
@@ -1463,21 +1447,16 @@ fn validate_operation_axes(
 ) -> std::result::Result<(), GraphError> {
     let rank = |input: u32| graph.operands[input as usize].descriptor.shape.len();
     match operation {
-        Operation::ArgMin { input, axis, .. }
-        | Operation::ArgMax { input, axis, .. }
-        | Operation::Softmax { input, axis, .. }
-        | Operation::CumulativeSum { input, axis, .. } => check_axis(*axis, rank(*input)),
+        Operation::Softmax { input, axis, .. } | Operation::CumulativeSum { input, axis, .. } => {
+            check_axis(*axis, rank(*input))
+        }
         Operation::BatchNormalization { input, options, .. } => {
             check_axis(options.as_ref().map_or(1, |o| o.axis), rank(*input))
         }
-        Operation::Gather { input, options, .. }
-        | Operation::GatherElements { input, options, .. } => {
+        Operation::GatherElements { input, options, .. } => {
             check_axis(options.as_ref().map_or(0, |o| o.axis), rank(*input))
         }
         Operation::ScatterElements { input, options, .. } => {
-            check_axis(options.as_ref().map_or(0, |o| o.axis), rank(*input))
-        }
-        Operation::Split { input, options, .. } => {
             check_axis(options.as_ref().map_or(0, |o| o.axis), rank(*input))
         }
         Operation::Concat { inputs, axis, .. } => {
@@ -1504,46 +1483,10 @@ fn validate_operation_axes(
                 .unwrap_or(&[]),
             rank(*input),
         ),
-        Operation::ReduceSum { input, options, .. }
-        | Operation::ReduceMean { input, options, .. }
-        | Operation::ReduceMax { input, options, .. }
-        | Operation::ReduceMin { input, options, .. }
-        | Operation::ReduceProduct { input, options, .. }
-        | Operation::ReduceL1 { input, options, .. }
-        | Operation::ReduceL2 { input, options, .. }
-        | Operation::ReduceLogSum { input, options, .. }
-        | Operation::ReduceLogSumExp { input, options, .. }
-        | Operation::ReduceSumSquare { input, options, .. } => check_axes(
-            options
-                .as_ref()
-                .and_then(|o| o.axes.as_deref())
-                .unwrap_or(&[]),
-            rank(*input),
-        ),
         Operation::Squeeze { input, options, .. } => check_axes(
             options.as_ref().map_or(&[], |o| o.axes.as_slice()),
             rank(*input),
         ),
-        Operation::Unsqueeze { input, options, .. } => {
-            let axes = options.as_ref().map_or(&[][..], |o| o.axes.as_slice());
-            check_axes(axes, rank(*input) + axes.len())
-        }
-        Operation::Transpose { input, options, .. } => {
-            let axes = options
-                .as_ref()
-                .map_or(&[][..], |o| o.permutation.as_slice());
-            // Empty is the existing API's sentinel for the default permutation.
-            if !axes.is_empty() && axes.len() != rank(*input) {
-                return Err(GraphError::ShapeInferenceFailed {
-                    reason: format!(
-                        "Permutation length {} must equal rank {}",
-                        axes.len(),
-                        rank(*input)
-                    ),
-                });
-            }
-            check_axes(axes, rank(*input))
-        }
         Operation::Resample2d { input, options, .. } => {
             let axes = options.as_ref().map_or(&[][..], |o| o.axes.as_slice());
             // Empty is the existing API's sentinel for the default spatial axes.
@@ -3529,7 +3472,7 @@ mod test {
     };
 
     #[test]
-    fn operation_axes_validate_before_inference() {
+    fn operation_axes_validate_during_recording() {
         use crate::error::{GraphBuilderError, GraphError, ShapeInferenceError};
         use crate::graph::{DataType, Dimension, DynamicDimension, OperandDescriptor};
         use crate::graph_recorder::GraphRecorder;
