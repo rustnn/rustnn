@@ -2,6 +2,10 @@
 
 const EXPECTED_FAILURES: &[(&str, &str)] = &[
     (
+        "cast uint32 4D tensor to uint64",
+        "Chrome WebNN rejects uint64 cast outputs",
+    ),
+    (
         "l2Pool2d float16 4D constant tensor all positive default options",
         "Chrome WebNN's TFLite backend does not support this float16 constant l2Pool2d configuration",
     ),

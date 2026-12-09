@@ -19,4 +19,6 @@ pub enum MlOperandDataType {
     Uint64 = "uint64",
     Int8 = "int8",
     Uint8 = "uint8",
+    Bfloat16 = "bfloat16",
+    Float8e4m3 = "float8e4m3",
 }
