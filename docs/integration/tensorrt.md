@@ -54,9 +54,9 @@ devices found and `Backend selected: Trtx { cuda_device_idx: 0 }`.
 3. The stripped engine is stored in the engine cache and then refitted with the actual weights.
    Loading a cached engine skips the build entirely. Engines are cached only when every constant
    is refittable, so weight data never ends up in the cache.
-4. Tensors are CUDA device buffers. `dispatch` binds them by name, captures a CUDA graph per
-   distinct binding set and replays it on later calls. `write_tensor` synchronizes the stream
-   before it returns.
+4. Tensors are CUDA device buffers. `dispatch` binds them by name and replays a captured CUDA graph
+   when the input and output binding names and device addresses match and the input tensor shapes
+   match. `write_tensor` synchronizes the stream before it returns.
 
 ## Options
 
