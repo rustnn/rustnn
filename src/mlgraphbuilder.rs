@@ -1441,9 +1441,7 @@ fn infer_descriptors_unchecked(
 
 fn check_axis(axis: u32, rank: usize) -> std::result::Result<(), GraphError> {
     if axis as usize >= rank {
-        return Err(GraphError::ShapeInferenceFailed {
-            reason: format!("Axis {axis} out of bounds for rank {rank}"),
-        });
+        return Err(GraphError::AxisOutOfBounds { axis, rank });
     }
     Ok(())
 }
@@ -1452,9 +1450,7 @@ fn check_axes(axes: &[u32], rank: usize) -> std::result::Result<(), GraphError> 
     for (index, &axis) in axes.iter().enumerate() {
         check_axis(axis, rank)?;
         if axes[..index].contains(&axis) {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!("Duplicate axis {axis}"),
-            });
+            return Err(GraphError::DuplicateAxis { axis });
         }
     }
     Ok(())
@@ -3534,9 +3530,19 @@ mod test {
 
     #[test]
     fn operation_axes_validate_before_inference() {
+        use crate::error::{GraphBuilderError, GraphError, ShapeInferenceError};
         use crate::graph::{DataType, Dimension, DynamicDimension, OperandDescriptor};
         use crate::graph_recorder::GraphRecorder;
         use serde_json::json;
+
+        fn axis_error(error: GraphBuilderError) -> GraphError {
+            if let GraphBuilderError::ShapeInferenceError { source } = error
+                && let ShapeInferenceError::InferError { source, .. } = *source
+            {
+                return source;
+            }
+            panic!("expected an operation inference error");
+        }
 
         let single_axis_ops = [
             "softmax",
@@ -3594,9 +3600,9 @@ mod test {
                         &json!({"axis": axis, "splits": [4]}),
                     )
                     .unwrap();
-                    let error = recorder.record_operation(op, None).unwrap_err();
+                    let error = axis_error(recorder.record_operation(op, None).unwrap_err());
                     assert!(
-                        error.to_string().contains("out of bounds"),
+                        matches!(error, GraphError::AxisOutOfBounds { axis: actual, rank: 2 } if actual == axis),
                         "{name}: {error}"
                     );
                     assert!(recorder.graph().operations.is_empty());
@@ -3615,13 +3621,13 @@ mod test {
                     let op =
                         Operation::from_json_attributes(name, &[input], &[1], &json!({key: axes}))
                             .unwrap();
-                    let error = recorder.record_operation(op, None).unwrap_err();
+                    let error = axis_error(recorder.record_operation(op, None).unwrap_err());
                     assert!(
-                        error.to_string().contains(if axes == [0, 0] {
-                            "Duplicate axis"
+                        if axes == [0, 0] {
+                            matches!(error, GraphError::DuplicateAxis { axis: 0 })
                         } else {
-                            "out of bounds"
-                        }),
+                            matches!(error, GraphError::AxisOutOfBounds { axis, rank } if axis == axes[1] && rank == boundary as usize)
+                        },
                         "{name}: {error}"
                     );
                 }
