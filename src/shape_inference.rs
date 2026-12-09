@@ -13,6 +13,23 @@ use crate::operator_enums::{
 };
 use crate::operator_options::{MLConv2dOptions, MLConvTranspose2dOptions, MLPool2dOptions};
 
+pub(crate) fn check_axis(axis: u32, rank: usize) -> Result<(), GraphError> {
+    if axis as usize >= rank {
+        return Err(GraphError::AxisOutOfBounds { axis, rank });
+    }
+    Ok(())
+}
+
+pub(crate) fn check_axes(axes: &[u32], rank: usize) -> Result<(), GraphError> {
+    for (index, &axis) in axes.iter().enumerate() {
+        check_axis(axis, rank)?;
+        if axes[..index].contains(&axis) {
+            return Err(GraphError::DuplicateAxis { axis });
+        }
+    }
+    Ok(())
+}
+
 /// Compute the broadcasted shape for two operands following NumPy broadcasting rules
 ///
 /// Broadcasting rules:
@@ -969,38 +986,12 @@ pub fn infer_reduce_shape(
     input_shape: &[u32],
     options: &ReduceOptions,
 ) -> Result<Vec<u32>, GraphError> {
-    // `axes` lists dimensions to reduce; an empty list reduces over no dimensions.
-    let axes_to_reduce = options.axes.clone();
-
-    // Validate that all axes are within bounds
-    for &axis in &axes_to_reduce {
-        if axis >= input_shape.len() as u32 {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!(
-                    "Reduce axis {} out of bounds for shape {:?} (rank {})",
-                    axis,
-                    input_shape,
-                    input_shape.len()
-                ),
-            });
-        }
-    }
-
-    // Check for duplicate axes
-    let mut sorted_axes = axes_to_reduce.clone();
-    sorted_axes.sort_unstable();
-    for i in 1..sorted_axes.len() {
-        if sorted_axes[i] == sorted_axes[i - 1] {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!("Duplicate axis {} in reduction axes", sorted_axes[i]),
-            });
-        }
-    }
+    check_axes(&options.axes, input_shape.len())?;
 
     // Build output shape
     let mut output_shape = Vec::new();
     for (idx, &dim) in input_shape.iter().enumerate() {
-        let is_reduced = axes_to_reduce.contains(&(idx as u32));
+        let is_reduced = options.axes.contains(&(idx as u32));
         if is_reduced {
             if options.keep_dimensions {
                 output_shape.push(1);
@@ -1019,34 +1010,11 @@ pub fn infer_reduce_shape_dimensions(
     input_shape: &[Dimension],
     options: &ReduceOptions,
 ) -> Result<Vec<Dimension>, GraphError> {
-    let axes_to_reduce = options.axes.clone();
-
-    for &axis in &axes_to_reduce {
-        if axis >= input_shape.len() as u32 {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!(
-                    "Reduce axis {} out of bounds for shape {:?} (rank {})",
-                    axis,
-                    input_shape,
-                    input_shape.len()
-                ),
-            });
-        }
-    }
-
-    let mut sorted_axes = axes_to_reduce.clone();
-    sorted_axes.sort_unstable();
-    for i in 1..sorted_axes.len() {
-        if sorted_axes[i] == sorted_axes[i - 1] {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!("Duplicate axis {} in reduction axes", sorted_axes[i]),
-            });
-        }
-    }
+    check_axes(&options.axes, input_shape.len())?;
 
     let mut output_shape = Vec::new();
     for (idx, dim) in input_shape.iter().enumerate() {
-        let is_reduced = axes_to_reduce.contains(&(idx as u32));
+        let is_reduced = options.axes.contains(&(idx as u32));
         if is_reduced {
             if options.keep_dimensions {
                 output_shape.push(Dimension::Static(1));
@@ -1212,52 +1180,7 @@ pub fn infer_transpose_shape(
     input_shape: &[u32],
     permutation: Option<&[u32]>,
 ) -> Result<Vec<u32>, GraphError> {
-    let rank = input_shape.len();
-
-    // If no permutation, reverse dimensions (default WebNN behavior)
-    if permutation.is_none() {
-        let mut output_shape = input_shape.to_vec();
-        output_shape.reverse();
-        return Ok(output_shape);
-    }
-
-    let perm = permutation.unwrap();
-
-    // Validate permutation length matches input rank
-    if perm.len() != rank {
-        return Err(GraphError::ShapeInferenceFailed {
-            reason: format!(
-                "Transpose permutation length {} must match input rank {}, input shape: {:?}",
-                perm.len(),
-                rank,
-                input_shape
-            ),
-        });
-    }
-
-    // Validate permutation contains unique values in range [0, rank)
-    let mut seen = vec![false; rank];
-    for &axis in perm {
-        if axis >= rank as u32 {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!(
-                    "Transpose permutation axis {} out of bounds for rank {}, input shape: {:?}",
-                    axis, rank, input_shape
-                ),
-            });
-        }
-        if seen[axis as usize] {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!("Transpose permutation contains duplicate axis {}", axis),
-            });
-        }
-        seen[axis as usize] = true;
-    }
-
-    // Build output shape by permuting dimensions
-    let output_shape: Vec<u32> = perm.iter().map(|&i| input_shape[i as usize]).collect();
-
-    Ok(output_shape)
+    transpose_shape(input_shape, permutation)
 }
 
 /// Infer output shape for transpose operation while preserving dynamic dimensions.
@@ -1265,49 +1188,32 @@ pub fn infer_transpose_shape_dimensions(
     input_shape: &[Dimension],
     permutation: Option<&[u32]>,
 ) -> Result<Vec<Dimension>, GraphError> {
+    transpose_shape(input_shape, permutation)
+}
+
+fn transpose_shape<T: Clone + std::fmt::Debug>(
+    input_shape: &[T],
+    permutation: Option<&[u32]>,
+) -> Result<Vec<T>, GraphError> {
+    let Some(permutation) = permutation else {
+        return Ok(input_shape.iter().rev().cloned().collect());
+    };
     let rank = input_shape.len();
-
-    if permutation.is_none() {
-        let mut output_shape = input_shape.to_vec();
-        output_shape.reverse();
-        return Ok(output_shape);
-    }
-
-    let perm = permutation.expect("permutation checked above");
-    if perm.len() != rank {
+    if permutation.len() != rank {
         return Err(GraphError::ShapeInferenceFailed {
             reason: format!(
                 "Transpose permutation length {} must match input rank {}, input shape: {:?}",
-                perm.len(),
+                permutation.len(),
                 rank,
                 input_shape
             ),
         });
     }
-
-    let mut seen = vec![false; rank];
-    for &axis in perm {
-        if axis >= rank as u32 {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!(
-                    "Transpose permutation axis {} out of bounds for rank {}, input shape: {:?}",
-                    axis, rank, input_shape
-                ),
-            });
-        }
-        if seen[axis as usize] {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!("Transpose permutation contains duplicate axis {}", axis),
-            });
-        }
-        seen[axis as usize] = true;
-    }
-
-    let output_shape: Vec<Dimension> = perm
+    check_axes(permutation, rank)?;
+    Ok(permutation
         .iter()
-        .map(|&i| input_shape[i as usize].clone())
-        .collect();
-    Ok(output_shape)
+        .map(|&axis| input_shape[axis as usize].clone())
+        .collect())
 }
 
 /// Infer output shape for concat operation
@@ -1687,25 +1593,7 @@ pub fn infer_gather_shape(
     indices_shape: &[u32],
     axis: u32,
 ) -> Result<Vec<u32>, GraphError> {
-    let input_rank = input_shape.len();
-
-    // Validate axis is within bounds
-    if axis >= input_rank as u32 {
-        return Err(GraphError::ShapeInferenceFailed {
-            reason: format!(
-                "Gather axis {} out of bounds for input rank {}, input shape: {:?}",
-                axis, input_rank, input_shape
-            ),
-        });
-    }
-
-    // Output shape = input_shape[0:axis] + indices_shape + input_shape[axis+1:]
-    let mut output_shape = Vec::new();
-    output_shape.extend_from_slice(&input_shape[..axis as usize]);
-    output_shape.extend_from_slice(indices_shape);
-    output_shape.extend_from_slice(&input_shape[(axis as usize + 1)..]);
-
-    Ok(output_shape)
+    gather_shape(input_shape, indices_shape, axis)
 }
 
 /// Infer output shape for gather while preserving dynamic dimensions.
@@ -1714,20 +1602,20 @@ pub fn infer_gather_shape_dimensions(
     indices_shape: &[Dimension],
     axis: u32,
 ) -> Result<Vec<Dimension>, GraphError> {
-    let input_rank = input_shape.len();
-    if axis >= input_rank as u32 {
-        return Err(GraphError::ShapeInferenceFailed {
-            reason: format!(
-                "Gather axis {} out of bounds for input rank {}, input shape: {:?}",
-                axis, input_rank, input_shape
-            ),
-        });
-    }
+    gather_shape(input_shape, indices_shape, axis)
+}
 
+fn gather_shape<T: Clone>(
+    input_shape: &[T],
+    indices_shape: &[T],
+    axis: u32,
+) -> Result<Vec<T>, GraphError> {
+    check_axis(axis, input_shape.len())?;
+    let axis = axis as usize;
     let mut output_shape = Vec::new();
-    output_shape.extend_from_slice(&input_shape[..axis as usize]);
+    output_shape.extend_from_slice(&input_shape[..axis]);
     output_shape.extend_from_slice(indices_shape);
-    output_shape.extend_from_slice(&input_shape[(axis as usize + 1)..]);
+    output_shape.extend_from_slice(&input_shape[axis + 1..]);
     Ok(output_shape)
 }
 
@@ -1748,18 +1636,7 @@ pub fn infer_split_shapes(
     split_spec: &SplitSpec,
     axis: u32,
 ) -> Result<Vec<Vec<u32>>, GraphError> {
-    let input_rank = input_shape.len();
-
-    // Validate axis is within bounds
-    if axis >= input_rank as u32 {
-        return Err(GraphError::ShapeInferenceFailed {
-            reason: format!(
-                "Split axis {} out of bounds for input rank {}, input shape: {:?}",
-                axis, input_rank, input_shape
-            ),
-        });
-    }
-
+    check_axis(axis, input_shape.len())?;
     let axis_size = input_shape[axis as usize];
 
     let split_sizes: Vec<u32> = match split_spec {
@@ -1936,46 +1813,7 @@ pub fn infer_squeeze_shape(
 
 /// Infer output shape for unsqueeze operation (add dimensions of size 1)
 pub fn infer_unsqueeze_shape(input_shape: &[u32], axes: &[u32]) -> Result<Vec<u32>, GraphError> {
-    let input_rank = input_shape.len();
-    let output_rank = input_rank + axes.len();
-
-    // Validate axes: must be in range [0, output_rank).
-    for &axis in axes {
-        if axis >= output_rank as u32 {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!(
-                    "Unsqueeze axis {} out of bounds for output rank {}, input shape: {:?}",
-                    axis, output_rank, input_shape
-                ),
-            });
-        }
-    }
-
-    // Check for duplicate axes
-    let mut sorted_axes = axes.to_vec();
-    sorted_axes.sort_unstable();
-    for i in 1..sorted_axes.len() {
-        if sorted_axes[i] == sorted_axes[i - 1] {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!("Unsqueeze axes contain duplicate: {}", sorted_axes[i]),
-            });
-        }
-    }
-
-    // Build output shape by inserting 1s at specified axes
-    let mut output_shape = Vec::with_capacity(output_rank);
-    let mut input_idx = 0;
-
-    for out_idx in 0..output_rank {
-        if sorted_axes.contains(&(out_idx as u32)) {
-            output_shape.push(1);
-        } else {
-            output_shape.push(input_shape[input_idx]);
-            input_idx += 1;
-        }
-    }
-
-    Ok(output_shape)
+    unsqueeze_shape(input_shape, axes, 1)
 }
 
 /// Infer output shape for unsqueeze operation while preserving dynamic dimensions.
@@ -1983,42 +1821,27 @@ pub fn infer_unsqueeze_shape_dimensions(
     input_shape: &[Dimension],
     axes: &[u32],
 ) -> Result<Vec<Dimension>, GraphError> {
-    let input_rank = input_shape.len();
-    let output_rank = input_rank + axes.len();
+    unsqueeze_shape(input_shape, axes, Dimension::Static(1))
+}
 
-    for &axis in axes {
-        if axis >= output_rank as u32 {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!(
-                    "Unsqueeze axis {} out of bounds for output rank {}, input shape: {:?}",
-                    axis, output_rank, input_shape
-                ),
-            });
-        }
-    }
-
-    let mut sorted_axes = axes.to_vec();
-    sorted_axes.sort_unstable();
-    for i in 1..sorted_axes.len() {
-        if sorted_axes[i] == sorted_axes[i - 1] {
-            return Err(GraphError::ShapeInferenceFailed {
-                reason: format!("Unsqueeze axes contain duplicate: {}", sorted_axes[i]),
-            });
-        }
-    }
+fn unsqueeze_shape<T: Clone>(
+    input_shape: &[T],
+    axes: &[u32],
+    unit_dim: T,
+) -> Result<Vec<T>, GraphError> {
+    let output_rank = input_shape.len() + axes.len();
+    check_axes(axes, output_rank)?;
 
     let mut output_shape = Vec::with_capacity(output_rank);
     let mut input_idx = 0;
-
     for out_idx in 0..output_rank {
-        if sorted_axes.contains(&(out_idx as u32)) {
-            output_shape.push(Dimension::Static(1));
+        if axes.contains(&(out_idx as u32)) {
+            output_shape.push(unit_dim.clone());
         } else {
             output_shape.push(input_shape[input_idx].clone());
             input_idx += 1;
         }
     }
-
     Ok(output_shape)
 }
 
