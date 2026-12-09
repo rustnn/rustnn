@@ -33,6 +33,7 @@ use crate::error::{
 use crate::graph::{Dimension, get_static_or_max_size, to_dimension_vector};
 use crate::graph_recorder::GraphRecorder;
 use crate::mlcontext::{MLGraph, MLNamedOperands, MLOperand, MLOperandDescriptor, MLTensor};
+use crate::operation_validation::validate_operation_axes;
 use crate::operator_enums::MLOperandDataType;
 use crate::operator_options::{
     MLArgMinMaxOptions, MLBatchNormalizationOptions, MLClampOptions, MLConv2dOptions,
@@ -45,14 +46,13 @@ use crate::operator_options::{
     MLUnsqueezeOptions, OperandIndex,
 };
 use crate::shape_inference::{
-    ReduceOptions, SplitSpec, check_axes, check_axis, infer_concat_shape_dimensions,
-    infer_conv_transpose2d_shape, infer_conv2d_shape, infer_expand_shape_dimensions,
-    infer_gather_shape_dimensions, infer_gemm_shape_dimensions, infer_matmul_shape_dimensions,
-    infer_pad_shape, infer_pool2d_shape_dimensions, infer_prelu_shape,
-    infer_reduce_shape_dimensions, infer_resample2d_shape, infer_scatter_elements_shape,
-    infer_scatter_nd_shape, infer_slice_shape, infer_split_shapes, infer_squeeze_shape,
-    infer_tile_shape, infer_transpose_shape_dimensions, infer_triangular_shape,
-    infer_unsqueeze_shape_dimensions,
+    ReduceOptions, SplitSpec, infer_concat_shape_dimensions, infer_conv_transpose2d_shape,
+    infer_conv2d_shape, infer_expand_shape_dimensions, infer_gather_shape_dimensions,
+    infer_gemm_shape_dimensions, infer_matmul_shape_dimensions, infer_pad_shape,
+    infer_pool2d_shape_dimensions, infer_prelu_shape, infer_reduce_shape_dimensions,
+    infer_resample2d_shape, infer_scatter_elements_shape, infer_scatter_nd_shape,
+    infer_slice_shape, infer_split_shapes, infer_squeeze_shape, infer_tile_shape,
+    infer_transpose_shape_dimensions, infer_triangular_shape, infer_unsqueeze_shape_dimensions,
 };
 use crate::webnn_json::to_graph_json;
 use crate::{DataType, Operand, OperandDescriptor, OperandKind, Operation};
@@ -1437,70 +1437,6 @@ fn infer_descriptors_unchecked(
             ..
         } => lstm_cell_output_shapes(*hidden_state, *cell_state, graph),
         op => Ok(vec![shape_inference_single_output(op, graph)?]),
-    }
-}
-
-/// Input operand IDs must have been validated before calling this function.
-fn validate_operation_axes(
-    operation: &Operation,
-    graph: &GraphInfo,
-) -> std::result::Result<(), GraphError> {
-    let rank = |input: u32| graph.operands[input as usize].descriptor.shape.len();
-    match operation {
-        Operation::Softmax { input, axis, .. } | Operation::CumulativeSum { input, axis, .. } => {
-            check_axis(*axis, rank(*input))
-        }
-        Operation::BatchNormalization { input, options, .. } => {
-            check_axis(options.as_ref().map_or(1, |o| o.axis), rank(*input))
-        }
-        Operation::GatherElements { input, options, .. } => {
-            check_axis(options.as_ref().map_or(0, |o| o.axis), rank(*input))
-        }
-        Operation::ScatterElements { input, options, .. } => {
-            check_axis(options.as_ref().map_or(0, |o| o.axis), rank(*input))
-        }
-        Operation::Concat { inputs, axis, .. } => {
-            let Some(&first) = inputs.first() else {
-                return Err(GraphError::ShapeInferenceFailed {
-                    reason: "Concat requires at least one input".into(),
-                });
-            };
-            // Preserve rustnn's scalar concatenation extension (axis 0).
-            let scalar_concat = inputs.iter().all(|&input| rank(input) == 0);
-            check_axis(*axis, if scalar_concat { 1 } else { rank(first) })
-        }
-        Operation::LayerNormalization { input, options, .. } => check_axes(
-            options
-                .as_ref()
-                .and_then(|o| o.axes.as_deref())
-                .unwrap_or(&[]),
-            rank(*input),
-        ),
-        Operation::Reverse { input, options, .. } => check_axes(
-            options
-                .as_ref()
-                .and_then(|o| o.axes.as_deref())
-                .unwrap_or(&[]),
-            rank(*input),
-        ),
-        Operation::Squeeze { input, options, .. } => check_axes(
-            options.as_ref().map_or(&[], |o| o.axes.as_slice()),
-            rank(*input),
-        ),
-        Operation::Resample2d { input, options, .. } => {
-            let axes = options.as_ref().map_or(&[][..], |o| o.axes.as_slice());
-            // Empty is the existing API's sentinel for the default spatial axes.
-            if axes.is_empty() {
-                return Ok(());
-            }
-            if axes.len() != 2 {
-                return Err(GraphError::ShapeInferenceFailed {
-                    reason: "Resample2d axes must have length 2".into(),
-                });
-            }
-            check_axes(axes, rank(*input))
-        }
-        _ => Ok(()),
     }
 }
 

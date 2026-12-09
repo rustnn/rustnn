@@ -150,6 +150,7 @@ pub mod mlgraphbuilder;
 #[path = "generated/operation_data_types.rs"]
 pub mod operation_data_types;
 pub mod operation_type_support;
+mod operation_validation;
 pub mod operator_enums;
 pub mod operator_options;
 pub mod operators;
