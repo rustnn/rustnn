@@ -8,27 +8,11 @@
 
 use crate::error::GraphError;
 use crate::graph::{Dimension, DynamicDimension, get_static_or_max_size, to_dimension_vector};
+use crate::operation_validation::{check_axes, check_axis};
 use crate::operator_enums::{
     MLConv2dFilterOperandLayout, MLConvTranspose2dFilterOperandLayout, MLInputOperandLayout,
 };
 use crate::operator_options::{MLConv2dOptions, MLConvTranspose2dOptions, MLPool2dOptions};
-
-pub(crate) fn check_axis(axis: u32, rank: usize) -> Result<(), GraphError> {
-    if axis as usize >= rank {
-        return Err(GraphError::AxisOutOfBounds { axis, rank });
-    }
-    Ok(())
-}
-
-pub(crate) fn check_axes(axes: &[u32], rank: usize) -> Result<(), GraphError> {
-    for (index, &axis) in axes.iter().enumerate() {
-        check_axis(axis, rank)?;
-        if axes[..index].contains(&axis) {
-            return Err(GraphError::DuplicateAxis { axis });
-        }
-    }
-    Ok(())
-}
 
 /// Compute the broadcasted shape for two operands following NumPy broadcasting rules
 ///
