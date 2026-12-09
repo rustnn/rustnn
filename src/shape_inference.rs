@@ -1783,6 +1783,11 @@ pub fn infer_split_shapes(
             vec![size_per_split; *count as usize]
         }
         SplitSpec::Sizes(sizes) => {
+            if sizes.is_empty() {
+                return Err(GraphError::ShapeInferenceFailed {
+                    reason: "Split sizes must not be empty".into(),
+                });
+            }
             let total: u32 = sizes.iter().sum();
             if total != axis_size {
                 return Err(GraphError::ShapeInferenceFailed {
