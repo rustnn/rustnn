@@ -139,6 +139,23 @@ Rules that hold for every converter:
   This adaptation currently applies to static shapes.
 - Float16 weights go to the weight blob written by `weight_file_builder.rs` and returned as
   `weights_data`.
+- A build whose graph has inputs and at least 32 MiB of constants converts it in place
+  (`CoremlMlProgramConverter::convert_owned`, called from `CoremlBuilder::build`, which owns
+  the graph). The constant fold and the blockwise rewrite then edit the caller's graph instead
+  of a clone, and `WeightFileBuilder::file_backed` assembles the weight blob in an anonymous
+  temporary file; the build drops the graph's constants before it reads the blob back. The
+  weights are then on the heap once at a time instead of three times. The model and the blob
+  are those of the borrowing `convert_with_carried_state`, which every other caller keeps
+  using; `the_in_place_conversion_matches_the_borrowing_one` compares them, and
+  `a_build_with_large_weights_converts_in_place` builds such a graph through `MLContext`.
+  Where no temporary file can be created (a sandboxed process) the blob stays in memory, and
+  a write to the file that fails (a full disk, or a file size limit in a process that ignores
+  `SIGXFSZ`) moves the bytes written so far to memory, where the blob is finished.
+  When a graph output copies a constant, the converter compares its original bytes with the
+  stored payload before reusing the weight. It compares a memory-backed blob in place and
+  reads a file-backed blob in bounded chunks.
+  Chromium's `GraphBuilderCoreml::WeightsFileHandle` writes constants to the weights file
+  the same way.
 - Static float32 `add`, `sub`, `mul`, `div`, `pow`, `sin`, `cos` and `concat` expressions are evaluated before
   CoreML lowering when each result is at most 4 MiB. This avoids a BNNS compiler
   memory fault for broadcast sinusoidal positional embeddings followed by concat
@@ -146,8 +163,9 @@ Rules that hold for every converter:
   dynamic values and float16 expressions use their native lowering. The existing
   constant-view pass then resolves reshapes and transposes of those results.
 - `transpose`, `reshape` and `cast` of a constant are folded into a new constant before
-  emission (`coreml_constant_fold.rs`, applied to a copy of the graph at the start of
-  `convert_with_float16_precision`, for both float16 lowerings). The Neural Engine admits `matmul(x, const)` but refuses
+  emission (`coreml_constant_fold.rs`, for both float16 lowerings). The in-place conversion
+  folds the build's own graph; `convert_with_float16_precision` folds a copy of the graph,
+  made only when a fold changes it. The Neural Engine admits `matmul(x, const)` but refuses
   `matmul(x, transpose(const))`, and a literal lowering would also transpose the weight on
   every dispatch on the CPU and GPU paths; GPT-Neo style graphs carry one such transpose per
   projection. The folded operand keeps its index and name, graph inputs and outputs are never
@@ -158,7 +176,7 @@ Rules that hold for every converter:
   that WebNN leaves implementation-defined (a float whose truncation does not fit the integer
   target, or NaN) stay in the graph.
 - A constant dequantization chain is kept as one compressed constant (`coreml_blockwise.rs`,
-  applied after the constant fold on the same copy of the graph). The chain is a `cast` of an
+  applied after the constant fold to the same graph). The chain is a `cast` of an
   int8 or uint8 constant `[n, k]` to float16 or float32, an optional `sub` of a one-element
   constant zero point (an integer in the range of the stored type), a `reshape` to
   `[n, g, w]`, a `mul` in either operand order by a constant scale that does not vary inside
