@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use crate::{
     Operand, Operation,
     backends::caching::CacheError,
+    graph::ConstantReference,
     graph::DataType,
     mlcontext::{MLOperand, MLOperandDescriptor, MLTensor, MLTensorDescriptor},
 };
@@ -157,6 +158,18 @@ pub enum GraphBuilderError {
     /// Operand type validation failed while recording an operation.
     #[error(transparent)]
     AllowedDataTypes(#[from] AllowedDataTypesError),
+    /// A constant operand is missing from the graph.
+    #[error("Missing constant operand {id}")]
+    MissingConstantId { id: u32 },
+
+    #[error(
+        "Tried to get constant data from constant {id} {constant_ref:?} which is not resolved yet"
+    )]
+    UnresolvedConstant {
+        id: u32,
+        constant_ref: ConstantReference,
+    },
+
     /// Failed to build: requested MLGraphBuilder.build with an empty output map.
     #[error("Failed to build: requested MLGraphBuilder.build with an empty output map")]
     EmptyOutputHashMap,
@@ -745,6 +758,16 @@ pub enum GraphError {
         name: String,
         expected: usize,
         actual: usize,
+    },
+
+    /// Similar to [GraphBuilderError::UnresolvedConstant], need to phase out GraphError for
+    /// conversion or builder errors
+    #[error(
+        "Tried to get constant data from constant {id} {constant_ref:?} which is not resolved yet"
+    )]
+    UnresolvedConstant {
+        id: u32,
+        constant_ref: ConstantReference,
     },
 }
 

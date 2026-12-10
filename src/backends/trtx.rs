@@ -576,7 +576,7 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
         // TODO: wrap_err, when this fails usually the engine was built without kREFIT flag
         let mut refitter = Refitter::new(&engine, &LOGGER)?;
 
-        for (id, constant) in graph.constant_operand_ids_to_handles.iter() {
+        for id in graph.constant_operand_ids_to_handles.keys() {
             if non_refittable_constants.contains(id) || unused_constants.contains(id) {
                 continue;
             }
@@ -593,11 +593,12 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
                     )
                 })?;
                 let expected_bytes = element_count * trt_type.size_bits() / 8;
-                if constant.data.len() != expected_bytes {
+                let data = graph.constant_data(*id)?;
+                if data.len() != expected_bytes {
                     return Err(GraphBuilderError::InconsistentGraphInfo {
                         message: format!(
                             "Weight size mismatch: expected {expected_bytes} bytes, got {} bytes",
-                            constant.data.len()
+                            data.len()
                         ),
                     }
                     .into());
@@ -609,7 +610,7 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for TrtxBuilder<'c
                         &weight_name, // TODO: add API to name weights to trtx
                         trtx::trtx_sys::Weights {
                             type_: trt_type.into(),
-                            values: constant.data.as_ptr() as *const std::ffi::c_void,
+                            values: data.as_ptr() as *const std::ffi::c_void,
                             count: element_count as i64,
                         },
                         // TODO: register and upload during build, refit with device location

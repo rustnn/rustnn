@@ -3843,7 +3843,7 @@ mod test {
             .iter()
             .flat_map(|f| f.to_le_bytes())
             .collect();
-        assert_eq!(constant.data, expected);
+        assert_eq!(constant.as_owned_data().unwrap().data, expected);
     }
 
     #[test]
@@ -3920,13 +3920,25 @@ mod test {
             crate::graph::DataType::Uint4
         );
         assert_eq!(loaded.operands[0].descriptor.static_or_max_shape(), vec![3]);
-        assert_eq!(loaded.constant_operand_ids_to_handles[&0].data, uint4_bytes);
+        assert_eq!(
+            loaded.constant_operand_ids_to_handles[&0]
+                .as_owned_data()
+                .unwrap()
+                .data,
+            uint4_bytes
+        );
         assert_eq!(
             loaded.operands[1].descriptor.data_type,
             crate::graph::DataType::Int4
         );
         assert_eq!(loaded.operands[1].descriptor.static_or_max_shape(), vec![4]);
-        assert_eq!(loaded.constant_operand_ids_to_handles[&1].data, int4_bytes);
+        assert_eq!(
+            loaded.constant_operand_ids_to_handles[&1]
+                .as_owned_data()
+                .unwrap()
+                .data,
+            int4_bytes
+        );
 
         let mut graph = context.rustnn_build_graph(loaded).unwrap();
         let mut output_tensor_desc = MLTensorDescriptor::from_operand_descriptor(&output_desc);
