@@ -47,6 +47,12 @@ SafeTensors and manifest-backed raw weights; SafeTensors takes precedence. Its c
 external-weight documentation above specifies sidecar discovery, name matching, and validation.
 Resolved bytes are owned by `GraphInfo`, so sidecars are not reread on every dispatch.
 
+To inspect graph topology without reading external weights, pass
+`GraphLoadOptions { resolve_external_weights: false, ..Default::default() }` to
+`loader::load_graph_from_path_with_options`. The resulting `GraphInfo` keeps named
+weight references. `GraphInfo::resolve_safetensor_references` can map those names to
+file byte ranges by reading just the SafeTensors header.
+
 The exporter writes ordinary constants using their corresponding SafeTensors storage types.
 For logical Int4 and Uint4 it uses the versioned packed-U8 extension: low-nibble-first bytes
 in a one-dimensional U8 tensor, with the graph declaration retaining the logical dtype and
