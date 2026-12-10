@@ -5,7 +5,11 @@ use wasm_bindgen::prelude::*;
 #[cfg(web_sys_unstable_apis)]
 #[wasm_bindgen]
 extern "C" {
-    # [wasm_bindgen (extends = :: js_sys :: Object , js_name = MLContext , typescript_type = "MLContext")]
+    #[wasm_bindgen(
+        extends = "::js_sys::Object",
+        js_name = "MLContext",
+        typescript_type = "MLContext"
+    )]
     #[derive(Debug, Clone, PartialEq, Eq)]
     #[doc = "The `MlContext` class."]
     #[doc = ""]
@@ -17,7 +21,7 @@ extern "C" {
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
     pub type MlContext;
     #[cfg(web_sys_unstable_apis)]
-    # [wasm_bindgen (structural , method , getter , js_class = "MLContext" , js_name = accelerated)]
+    #[wasm_bindgen(method, getter, js_class = "MLContext", js_name = "accelerated")]
     #[doc = "Getter for the `accelerated` field of this object."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/accelerated)"]
@@ -29,7 +33,7 @@ extern "C" {
     pub fn accelerated(this: &MlContext) -> bool;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlContextLostInfo")]
-    # [wasm_bindgen (structural , method , getter , js_class = "MLContext" , js_name = lost)]
+    #[wasm_bindgen(method, getter, js_class = "MLContext", js_name = "lost")]
     #[doc = "Getter for the `lost` field of this object."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/lost)"]
@@ -41,7 +45,7 @@ extern "C" {
     pub fn lost(this: &MlContext) -> ::js_sys::Promise<MlContextLostInfo>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperandDescriptor", feature = "MlTensor",))]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = createConstantTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "createConstantTensor")]
     #[doc = "The `createConstantTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/createConstantTensor)"]
@@ -57,7 +61,7 @@ extern "C" {
     ) -> ::js_sys::Promise<MlTensor>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperandDescriptor", feature = "MlTensor",))]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = createConstantTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "createConstantTensor")]
     #[doc = "The `createConstantTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/createConstantTensor)"]
@@ -73,7 +77,7 @@ extern "C" {
     ) -> ::js_sys::Promise<MlTensor>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperandDescriptor", feature = "MlTensor",))]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = createConstantTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "createConstantTensor")]
     #[doc = "The `createConstantTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/createConstantTensor)"]
@@ -88,8 +92,28 @@ extern "C" {
         input_data: &::js_sys::Uint8Array,
     ) -> ::js_sys::Promise<MlTensor>;
     #[cfg(web_sys_unstable_apis)]
+    #[cfg(all(
+        feature = "GpuDevice",
+        feature = "MlTensor",
+        feature = "MlTensorDescriptor",
+    ))]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "createExportableTensor")]
+    #[doc = "The `createExportableTensor()` method."]
+    #[doc = ""]
+    #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/createExportableTensor)"]
+    #[doc = ""]
+    #[doc = "*This API requires the following crate features to be activated: `GpuDevice`, `MlContext`, `MlTensor`, `MlTensorDescriptor`*"]
+    #[doc = ""]
+    #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
+    #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
+    pub fn create_exportable_tensor(
+        this: &MlContext,
+        descriptor: &MlTensorDescriptor,
+        gpu_device: &GpuDevice,
+    ) -> ::js_sys::Promise<MlTensor>;
+    #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlTensor", feature = "MlTensorDescriptor",))]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = createTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "createTensor")]
     #[doc = "The `createTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/createTensor)"]
@@ -103,7 +127,7 @@ extern "C" {
         descriptor: &MlTensorDescriptor,
     ) -> ::js_sys::Promise<MlTensor>;
     #[cfg(web_sys_unstable_apis)]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = destroy)]
+    #[wasm_bindgen(method, js_class = "MLContext")]
     #[doc = "The `destroy()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/destroy)"]
@@ -115,7 +139,7 @@ extern "C" {
     pub fn destroy(this: &MlContext);
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlGraph", feature = "MlTensor",))]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = dispatch)]
+    #[wasm_bindgen(method, js_class = "MLContext")]
     #[doc = "The `dispatch()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/dispatch)"]
@@ -131,8 +155,20 @@ extern "C" {
         outputs: &::js_sys::Object<MlTensor>,
     );
     #[cfg(web_sys_unstable_apis)]
+    #[cfg(all(feature = "GpuBuffer", feature = "MlTensor",))]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "exportToGPU")]
+    #[doc = "The `exportToGPU()` method."]
+    #[doc = ""]
+    #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/exportToGPU)"]
+    #[doc = ""]
+    #[doc = "*This API requires the following crate features to be activated: `GpuBuffer`, `MlContext`, `MlTensor`*"]
+    #[doc = ""]
+    #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
+    #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
+    pub fn export_to_gpu(this: &MlContext, tensor: &MlTensor) -> GpuBuffer;
+    #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOpSupportLimits")]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = opSupportLimits)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "opSupportLimits")]
     #[doc = "The `opSupportLimits()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/opSupportLimits)"]
@@ -144,7 +180,7 @@ extern "C" {
     pub fn op_support_limits(this: &MlContext) -> MlOpSupportLimits;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlTensor")]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = readTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "readTensor")]
     #[doc = "The `readTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/readTensor)"]
@@ -159,7 +195,7 @@ extern "C" {
     ) -> ::js_sys::Promise<::js_sys::ArrayBuffer>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlTensor")]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = readTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "readTensor")]
     #[doc = "The `readTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/readTensor)"]
@@ -175,7 +211,7 @@ extern "C" {
     ) -> ::js_sys::Promise<::js_sys::Undefined>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlTensor")]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = readTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "readTensor")]
     #[doc = "The `readTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/readTensor)"]
@@ -191,7 +227,7 @@ extern "C" {
     ) -> ::js_sys::Promise<::js_sys::Undefined>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlTensor")]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = readTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "readTensor")]
     #[doc = "The `readTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/readTensor)"]
@@ -207,7 +243,7 @@ extern "C" {
     ) -> ::js_sys::Promise<::js_sys::Undefined>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlTensor")]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = writeTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "writeTensor")]
     #[doc = "The `writeTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/writeTensor)"]
@@ -223,7 +259,7 @@ extern "C" {
     );
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlTensor")]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = writeTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "writeTensor")]
     #[doc = "The `writeTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/writeTensor)"]
@@ -235,7 +271,7 @@ extern "C" {
     pub fn write_tensor_with_u8_slice(this: &MlContext, tensor: &MlTensor, input_data: &mut [u8]);
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlTensor")]
-    # [wasm_bindgen (method , structural , js_class = "MLContext" , js_name = writeTensor)]
+    #[wasm_bindgen(method, js_class = "MLContext", js_name = "writeTensor")]
     #[doc = "The `writeTensor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLContext/writeTensor)"]
