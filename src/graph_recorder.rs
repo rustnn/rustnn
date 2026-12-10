@@ -104,7 +104,10 @@ impl GraphRecorder {
             });
         }
 
-        let descriptors = if output_ids.is_empty() {
+        // JSON interchange can record nodes with no outputs. Split still needs
+        // inference because invalid split arguments can produce no output IDs.
+        let descriptors = if output_ids.is_empty() && !matches!(&operation, Operation::Split { .. })
+        {
             Vec::new()
         } else {
             infer_operation_descriptors(
@@ -351,6 +354,36 @@ mod tests {
         assert!(matches!(error, GraphBuilderError::InvalidOperand(_)));
         assert!(recorder.operands.is_empty());
         assert!(recorder.operations.is_empty());
+    }
+
+    #[test]
+    fn zero_output_split_is_rejected_atomically() {
+        let mut recorder = GraphRecorder::new();
+        let input = recorder.add_input("input".to_string(), descriptor(&[4]));
+        for (split_equal_parts, axis, reason) in [
+            (Some(0), 0, "Split count must be > 0"),
+            (None, 0, "Split sizes must not be empty"),
+            (Some(0), 1, "out of bounds"),
+        ] {
+            let error = recorder
+                .record_operation(
+                    Operation::Split {
+                        input,
+                        splits: vec![],
+                        split_equal_parts,
+                        options: Some(MLSplitOptions {
+                            axis,
+                            ..Default::default()
+                        }),
+                        outputs: vec![],
+                    },
+                    None,
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains(reason), "{error}");
+            assert_eq!(recorder.operands.len(), 1);
+            assert!(recorder.operations.is_empty());
+        }
     }
 
     #[test]
