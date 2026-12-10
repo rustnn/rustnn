@@ -24,8 +24,10 @@
 //! (measured with Core ML's compute plan on A12 and A13). GPT-Neo style graphs carry one such
 //! transpose per projection, so lowering it literally also costs one run-time transpose of the
 //! weight per token on the CPU and GPU paths. This prepass rewrites the three view operations
-//! over constants into new constants at convert time, on a clone of the [`GraphInfo`], and
-//! also resolves bounded float32 positional expressions. In both cases:
+//! over constants into new constants at convert time, and also resolves bounded float32
+//! positional expressions. It edits the graph it is given: the build's own graph in the
+//! in-place conversion, and in the borrowing conversion a clone made only when
+//! [`folds_anything`] finds a fold. In both cases:
 //!
 //! - the input must be an [`OperandKind::Constant`] with payload bytes, a static shape, no
 //!   pending layout permutation and a whole-byte element type (4-bit constants are skipped);
@@ -48,9 +50,34 @@ use crate::graph::{ConstantData, DataType, Dimension, GraphInfo, OperandKind};
 use crate::operators::Operation;
 
 /// Returns a copy of `graph` with every foldable view of a constant folded, or `None` when
-/// the graph has nothing to fold (the caller then lowers the original without cloning it).
+/// the graph has nothing to fold. The converter rewrites through
+/// [`fold_constant_views_in_place`]; this form keeps the tests' original graph, and checks
+/// [`folds_anything`] against the pass on every graph the tests fold.
+#[cfg(test)]
 pub(crate) fn fold_constant_views(graph: &GraphInfo) -> Option<GraphInfo> {
-    let has_candidate = graph.operations.iter().any(|operation| {
+    let mut folded = graph.clone();
+    let changed = fold_constant_views_in_place(&mut folded);
+    assert_eq!(folds_anything(graph), changed, "folds_anything disagrees");
+    changed.then_some(folded)
+}
+
+/// Whether [`fold_constant_views_in_place`] would change `graph`, without the copy that
+/// rewriting a borrowed graph takes. The pass folds in operation order, so its first fold
+/// reads the graph unchanged: this asks each operation of the unchanged graph and stops at
+/// the first that folds. It does the pass's work up to that fold and drops it, the payload
+/// of that fold and the scratch of every cast refused before it (a cast reads its whole
+/// source before it can refuse an element).
+pub(crate) fn folds_anything(graph: &GraphInfo) -> bool {
+    has_candidate(graph)
+        && graph.operations.iter().any(|operation| {
+            fold_one(graph, operation).is_some()
+                || fold_float_expression(graph, operation).is_some()
+        })
+}
+
+/// Whether any operation is a view or float expression of a constant that could fold.
+pub(crate) fn has_candidate(graph: &GraphInfo) -> bool {
+    graph.operations.iter().any(|operation| {
         matches!(
             operation,
             Operation::Transpose { .. }
@@ -71,12 +98,15 @@ pub(crate) fn fold_constant_views(graph: &GraphInfo) -> Option<GraphInfo> {
                 .input_operands()
                 .first()
                 .is_some_and(|&input| graph.constant_operand_ids_to_handles.contains_key(&input))
-    });
-    if !has_candidate {
-        return None;
-    }
+    })
+}
 
-    let mut folded = graph.clone();
+/// [`fold_constant_views`] on a graph the caller owns, without the copy. Returns whether
+/// anything was folded; the graph is unchanged when nothing was.
+pub(crate) fn fold_constant_views_in_place(folded: &mut GraphInfo) -> bool {
+    if !has_candidate(folded) {
+        return false;
+    }
     let mut use_count: HashMap<u32, usize> = HashMap::new();
     for operation in &folded.operations {
         for id in operation
@@ -95,9 +125,9 @@ pub(crate) fn fold_constant_views(graph: &GraphInfo) -> Option<GraphInfo> {
     let operations = std::mem::take(&mut folded.operations);
     let mut kept = Vec::with_capacity(operations.len());
     for operation in operations {
-        let candidate = fold_one(&folded, &operation)
+        let candidate = fold_one(folded, &operation)
             .map(|(input, output, data)| (vec![input], output, data))
-            .or_else(|| fold_float_expression(&folded, &operation));
+            .or_else(|| fold_float_expression(folded, &operation));
         let Some((inputs, output, data)) = candidate else {
             kept.push(operation);
             continue;
@@ -120,7 +150,7 @@ pub(crate) fn fold_constant_views(graph: &GraphInfo) -> Option<GraphInfo> {
         }
     }
     folded.operations = kept;
-    changed.then_some(folded)
+    changed
 }
 
 /// The folded payload of one operation, with its input and output operand indices, when the
