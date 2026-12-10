@@ -36,6 +36,7 @@ struct BurnHostTensor {
 }
 
 pub(crate) struct BurnContext {
+    host_tensors: crate::host_buffer::HostTensorStore,
     tensors: Vec<BurnHostTensor>,
 }
 
@@ -50,6 +51,7 @@ impl fmt::Debug for BurnContext {
 impl BurnContext {
     pub(crate) fn new() -> Self {
         Self {
+            host_tensors: Default::default(),
             tensors: Vec::new(),
         }
     }
@@ -180,6 +182,12 @@ fn write_output(
 }
 
 impl<'context> MLBackendContext<'context> for BurnContext {
+    fn host_tensors(&self) -> &crate::host_buffer::HostTensorStore {
+        &self.host_tensors
+    }
+    fn host_tensors_mut(&mut self) -> &mut crate::host_buffer::HostTensorStore {
+        &mut self.host_tensors
+    }
     fn accelerated(&self) -> bool {
         false
     }

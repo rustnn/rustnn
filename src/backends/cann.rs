@@ -79,6 +79,7 @@ pub(crate) struct CannGraph {
 
 #[derive(Debug)]
 pub(crate) struct CannContext {
+    host_tensors: crate::host_buffer::HostTensorStore,
     tensors: Vec<CannTensor>,
     _device_type: DeviceType,
 }
@@ -89,6 +90,7 @@ impl CannContext {
         _options: Option<&RustNNOptions>,
     ) -> Result<Self> {
         Ok(Self {
+            host_tensors: Default::default(),
             tensors: Vec::new(),
             _device_type: device_type,
         })
@@ -104,6 +106,12 @@ impl ListDevices for CannContext {
 }
 
 impl<'context> MLBackendContext<'context> for CannContext {
+    fn host_tensors(&self) -> &crate::host_buffer::HostTensorStore {
+        &self.host_tensors
+    }
+    fn host_tensors_mut(&mut self) -> &mut crate::host_buffer::HostTensorStore {
+        &mut self.host_tensors
+    }
     fn accelerated(&self) -> bool {
         true
     }
