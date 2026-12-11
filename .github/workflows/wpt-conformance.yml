@@ -125,4 +125,9 @@ jobs:
           name: ${{ matrix.backend.id }}-wpt-conformance-html-report
           path: reports/wpt-conformance.html
 
+  # Run the WebNN WPT corpus on a hosted OpenHarmony emulator (Burn CPU backend).
+  ohos-wpt:
+    name: WPT (OHOS)
+    uses: ./.github/workflows/ohos-wpt.yml
+
 

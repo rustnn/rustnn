@@ -1,0 +1,198 @@
+name: OHOS WPT
+
+# Runs the WebNN WPT conformance corpus on a GitHub-hosted x86_64 OpenHarmony emulator.
+# The emulator has no functional NPU/HiAI runtime, so this lane uses rustnn's Burn CPU
+# backend. CANN/NPU device tests remain manual (`make cann-device-test`).
+#
+# WPT Conformance calls this workflow as the "WPT (OHOS)" job. It also runs directly on
+# ohos-* development branches so the lane can be exercised before a pull request.
+on:
+  workflow_call:
+  push:
+    branches: ['ohos-*']
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'Makefile'
+      - 'scripts/fetch_wpt.mjs'
+      - '.github/workflows/ohos-wpt.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_OHOS_VERSION: '0.3.7'
+  OHOS_TEST_RUNNER_VERSION: '0.1.6'
+  OHOS_SDK_VERSION: '6.1'
+
+jobs:
+  emulator-wpt:
+    name: Emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Rust and the x86_64 OHOS target
+        uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: x86_64-unknown-linux-ohos
+
+      - name: Install protoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler libclang-21-dev
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          if [ ! -e /dev/kvm ]; then
+            echo '::error::/dev/kvm is missing; hosted x86_64 Linux runners provide it, job containers do not'
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm || true
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo '::error::/dev/kvm is not readable and writable by the runner user'
+            exit 1
+          fi
+
+      - name: Setup the OpenHarmony SDK and hdc
+        uses: openharmony-rs/setup-ohos-sdk@v1.0.0
+        with:
+          version: ${{ env.OHOS_SDK_VERSION }}
+          components: 'native;toolchains'
+          fixup-path: true
+
+      - name: Add hdc to PATH
+        run: echo "$OHOS_NDK_HOME/toolchains" >> "$GITHUB_PATH"
+
+      - name: Install cargo-binstall
+        uses: taiki-e/install-action@cargo-binstall
+
+      - name: Install cargo-ohos and ohos-test-runner
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cargo binstall --no-confirm --force \
+            --disable-strategies quick-install,compile \
+            cargo-ohos --version "=$CARGO_OHOS_VERSION"
+          cargo binstall --no-confirm --force \
+            --disable-strategies quick-install,compile \
+            ohos-test-runner --version "=$OHOS_TEST_RUNNER_VERSION"
+
+      - name: Cache WPT corpus
+        uses: actions/cache@v4
+        with:
+          path: .cache/wpt
+          key: wpt-ohos-${{ runner.os }}-${{ hashFiles('scripts/fetch_wpt.mjs') }}
+          restore-keys: |
+            wpt-ohos-${{ runner.os }}-
+            wpt-${{ runner.os }}-
+
+      - name: Fetch WPT corpus
+        run: node scripts/fetch_wpt.mjs
+
+      # Avoid the ~1.1 GB image download on every run. The key includes the cargo-ohos
+      # version, which pins the harmony-contrib/ohos-qemu release.
+      - name: Restore the emulator image cache
+        id: image-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.HOME }}/.cache/cargo-ohos/ohos-emulator/images
+          key: ohos-emulator-image-v1-${{ runner.os }}-${{ runner.arch }}-cargo-ohos-${{ env.CARGO_OHOS_VERSION }}-phone
+
+      - name: Remove partial emulator images
+        run: |
+          set -euo pipefail
+          images="$HOME/.cache/cargo-ohos/ohos-emulator/images"
+          if [ -d "$images" ]; then
+            while IFS= read -r -d '' dir; do
+              if [ ! -f "$dir/.cargo-ohos-complete" ]; then
+                echo "removing incomplete emulator image at $dir"
+                rm -rf -- "$dir"
+              fi
+            done < <(find "$images" -mindepth 2 -maxdepth 2 -type d -print0)
+            while IFS= read -r -d '' dir; do
+              echo "removing stale download directory at $dir"
+              rm -rf -- "$dir"
+            done < <(find "$images" -mindepth 1 -maxdepth 1 -type d -name '.extract-*' -print0)
+          fi
+          echo "image-cache-hit=${{ steps.image-cache.outputs.cache-hit }}"
+
+      - name: Start the emulator
+        id: emulator
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cargo ohos init emulator
+          target="$(cargo ohos emulator start --ephemeral --timeout 600)"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+
+      - name: Reconnect hdc
+        run: hdc tconn "${{ steps.emulator.outputs.target }}"
+
+      - name: Build the WPT harness
+        # `-p rustnn` avoids the CLI's `target_env = "ohos"` dependency on `cann-runtime`,
+        # which would pull the aarch64-only HiAI DDK into an x86_64 build. The corpus is
+        # embedded at build time so the device needs neither Node nor the WPT checkout.
+        run: |
+          cargo ohos test -p rustnn -t x86_64 \
+            --no-default-features --features burn-cpu-runtime,wpt-embed-corpus \
+            --test run_wpt_conformance --release --no-run
+
+      - name: Run WPT on the emulator
+        env:
+          TARGET: ${{ steps.emulator.outputs.target }}
+        run: |
+          set -o pipefail
+          target_dir=/data/local/tmp/wpt-ohos
+          hdc -t "$TARGET" shell "mkdir -p $target_dir"
+          wpt_bin="$(find target/x86_64-unknown-linux-ohos/release/deps -maxdepth 1 \
+            -type f -name 'run_wpt_conformance-*' ! -name '*.d' -perm -u+x \
+            -printf '%T@ %p\n' | sort -n | tail -n1 | cut -d' ' -f2-)"
+          test -n "$wpt_bin"
+          test -x "$wpt_bin"
+          hdc -t "$TARGET" file send "$wpt_bin" "$target_dir/run_wpt_conformance"
+          hdc -t "$TARGET" shell "chmod +x $target_dir/run_wpt_conformance"
+          hdc -t "$TARGET" shell \
+            "cd $target_dir && LD_LIBRARY_PATH=. WPT_BACKEND=burn-cpu \
+             WPT_REPORT_JSON=./wpt-report.json WPT_REPORT_HTML= \
+             ./run_wpt_conformance --test-threads=4" 2>&1 | tee wpt-ohos.log
+
+      - name: Retrieve the WPT report
+        if: always()
+        env:
+          TARGET: ${{ steps.emulator.outputs.target }}
+        run: |
+          hdc -t "$TARGET" file recv /data/local/tmp/wpt-ohos/wpt-report.json wpt-report.json || true
+
+      - name: Stop the emulator
+        if: always()
+        run: cargo ohos emulator stop --force || true
+
+      - name: Upload WPT results and emulator logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ohos-wpt-results
+          path: |
+            wpt-report.json
+            wpt-ohos.log
+            ${{ env.HOME }}/.cache/cargo-ohos/ohos-emulator/instances/x86_64-phone/*.log
+          if-no-files-found: warn
