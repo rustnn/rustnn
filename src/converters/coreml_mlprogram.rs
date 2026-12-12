@@ -12952,6 +12952,12 @@ impl CoremlMlProgramConverter {
         } else {
             super::coreml_blockwise::apply(folded.get_or_insert_with(|| graph_info.clone()), chains)
         };
+        // Keep reflection pads off the size-1 axis Core ML's Intel CPU kernel divides by.
+        if let Some(rewritten) =
+            super::coreml_reflect_pad::rewrite_reflect_pads(folded.as_ref().unwrap_or(graph_info))
+        {
+            folded = Some(rewritten);
+        }
         let graph_info = folded.as_ref().unwrap_or(graph_info);
         let mut lowering_graph = LoweringGraph::new(graph_info)?;
         lowering_graph.exact_float16 = exact;
