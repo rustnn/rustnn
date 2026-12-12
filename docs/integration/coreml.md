@@ -44,6 +44,14 @@ when CPU-only or URL fallback succeeds. Route preparation errors have no compute
 a deliberately selected URL route is not reported as a failed in-memory attempt. The same
 summary is logged once at debug level under `rustnn::executors::coreml::load`, not per dispatch.
 
+On Intel Macs (`x86_64` macOS) a model loaded from a `.mlmodelc` URL (the URL compile route,
+the Rust export route, the compiled-bundle cache and every stateful model) is loaded with
+`cpuOnly`, and the diagnostics report the requested policy beside `CPU_ONLY`. With GPU compute
+units, Core ML 15.7.9 on Iris Plus 655 aborts the process while compiling such a model
+(float16 reductions, rank-5 `batchNormalization`, gathers from blockwise-quantized constants)
+or returns wrong values (blockwise constants with a zero point); the in-memory asset of the
+same model is correct and keeps its GPU policy.
+
 This distinguishes load fallback from CPU scheduling within an accelerator-enabled model.
 It helps investigate sustained CPU thermal throttling without attributing that throttling to
 an unobserved GPU/Neural Engine workload. Neither a successful policy nor this diagnostic
@@ -499,6 +507,9 @@ The remaining expected failures come from the platform rather than from missing 
   differs at the border.
 - `pad` in `edge` and `reflection` mode is limited to two dimensions; `gatherND` above rank 5 and
   out-of-bounds gather and scatter indices follow CoreML's clamping rather than the WebNN text.
+  A `reflection` pad of the last axis whose second-to-last axis has size 1 (including rank 1)
+  is lowered as reshape, pad of the second-to-last axis, reshape: Core ML's CPU padding kernel
+  divides by that size and faults on Intel Macs (`src/converters/coreml_reflect_pad.rs`).
 - The `shape` extension operation is not lowered.
 
 See the [WPT conformance dashboard](https://rustnn.github.io/rustnn/wpt-conformance/) for the
