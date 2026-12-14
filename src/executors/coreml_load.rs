@@ -159,16 +159,32 @@ pub(super) fn compute_unit_for_device(device: DeviceType) -> (i64, &'static str)
     }
 }
 
+/// Whether programs loaded from a URL must run on the CPU on this target.
+///
+/// On Intel Macs (macOS 15.7.9, Iris Plus 655) a program Core ML loads from a `.mlmodelc`
+/// URL with GPU compute units can abort the process while it compiles (float16 reductions,
+/// rank-5 batchNormalization, quantized gathers) or return wrong values (constant weights
+/// with a zero point). Apple's own compiler output fails the same way, and the in-memory
+/// asset of the same program is correct. These are aborts, not errors, so the CPU fallback
+/// in [`LoadTrace::policies`] cannot catch them; URL loads skip the accelerator instead.
+pub(super) const URL_LOADS_CPU_ONLY: bool = cfg!(all(target_os = "macos", target_arch = "x86_64"));
+
 pub(super) struct LoadTrace {
     preferred: (i64, &'static str),
     failures: Vec<CoremlLoadFailure>,
+    url_loads_cpu_only: bool,
 }
 
 impl LoadTrace {
     pub(super) fn new(device: DeviceType) -> Self {
+        Self::with_url_policy(device, URL_LOADS_CPU_ONLY)
+    }
+
+    pub(super) fn with_url_policy(device: DeviceType, url_loads_cpu_only: bool) -> Self {
         Self {
             preferred: compute_unit_for_device(device),
             failures: Vec::new(),
+            url_loads_cpu_only,
         }
     }
 
@@ -193,8 +209,13 @@ impl LoadTrace {
     ) -> Result<(T, &'static str), GraphError> {
         let candidates = [self.preferred, (0, "CPU_ONLY")];
         let count = if self.preferred.0 == 0 { 1 } else { 2 };
+        // An accelerator load from a URL is skipped where it can abort the process; the
+        // diagnostics then show the requested policy beside `CPU_ONLY`.
+        let first = usize::from(
+            self.url_loads_cpu_only && count == 2 && route != CoremlLoadRoute::InMemoryAsset,
+        );
         let mut last_error = String::from("MLModel load failed");
-        for &(code, name) in &candidates[..count] {
+        for &(code, name) in &candidates[first..count] {
             match load(code) {
                 Ok(value) => return Ok((value, name)),
                 Err(reason) => {
@@ -397,7 +418,7 @@ mod tests {
         memory: bool,
         successful: (CoremlLoadRoute, i64),
     ) -> (CoremlLoadDiagnostics, Vec<(CoremlLoadRoute, i64)>) {
-        let mut trace = LoadTrace::new(device);
+        let mut trace = LoadTrace::with_url_policy(device, false);
         let mut attempts = Vec::new();
         let diagnostics = trace
             .routes(memory, |trace, route| {
@@ -429,7 +450,7 @@ mod tests {
         in_memory_available: bool,
         successful: Option<(CoremlLoadRoute, i64)>,
     ) -> Simulated {
-        let mut trace = LoadTrace::new(DeviceType::Gpu);
+        let mut trace = LoadTrace::with_url_policy(DeviceType::Gpu, false);
         let mut attempts = Vec::new();
         let result = trace.compile_routes(
             resolved,
@@ -593,6 +614,34 @@ mod tests {
         );
         assert!(attempts.iter().all(|&(route, _)| route != EXPORT));
         assert!(!result.unwrap_err().to_string().contains("Rust export"));
+    }
+
+    #[test]
+    fn url_loads_skip_the_accelerator_under_the_cpu_only_policy() {
+        for route in [CoremlLoadRoute::CompiledUrl, CoremlLoadRoute::RustExport] {
+            let mut trace = LoadTrace::with_url_policy(DeviceType::Gpu, true);
+            let mut attempts = Vec::new();
+            let (_, name) = trace
+                .policies(route, |code| {
+                    attempts.push(code);
+                    Ok::<_, String>(())
+                })
+                .unwrap();
+            let diagnostics = trace.finish(route, name);
+            assert_eq!(attempts, [0]);
+            assert_eq!(diagnostics.requested_compute_units, "CPU_AND_GPU");
+            assert_eq!(diagnostics.loaded_compute_units, "CPU_ONLY");
+            assert!(diagnostics.failures.is_empty());
+        }
+        let mut trace = LoadTrace::with_url_policy(DeviceType::Gpu, true);
+        let mut attempts = Vec::new();
+        trace
+            .policies(CoremlLoadRoute::InMemoryAsset, |code| {
+                attempts.push(code);
+                Ok::<_, String>(())
+            })
+            .unwrap();
+        assert_eq!(attempts, [1]);
     }
 
     #[test]

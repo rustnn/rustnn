@@ -893,6 +893,19 @@ unsafe fn create_in_memory_model_asset(
             reason: "in-memory CoreML model loading requires macOS 15 or newer".to_string(),
         });
     };
+    // macOS 14 has `MLModelAsset` but not the blob-mapping constructor (macOS 15); sending
+    // it raises an Objective-C exception that aborts the process.
+    if weights.is_some() {
+        let responds: objc::runtime::BOOL = msg_send![asset_class,
+            respondsToSelector: sel!(modelAssetWithSpecificationData:blobMapping:error:)];
+        if responds == objc::runtime::NO {
+            return Err(GraphError::CoremlRuntimeFailed {
+                reason: "in-memory CoreML model loading with external weights requires macOS \
+                         15 or newer"
+                    .to_string(),
+            });
+        }
+    }
 
     let specification_data: *mut Object = unsafe { nsdata_from_arc(model_bytes)? };
 
