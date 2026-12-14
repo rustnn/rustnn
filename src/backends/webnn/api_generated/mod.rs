@@ -2,6 +2,11 @@
 // upstream wasm-bindgen before WebNN lands there.
 #![allow(non_snake_case)]
 
+#[cfg(feature = "GpuBuffer")]
+pub use web_sys::GpuBuffer;
+#[cfg(feature = "GpuDevice")]
+pub use web_sys::GpuDevice;
+
 macro_rules! generated_modules {
     ($($module:ident),+ $(,)?) => {
         $(

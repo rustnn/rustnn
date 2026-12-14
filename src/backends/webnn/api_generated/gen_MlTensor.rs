@@ -5,7 +5,11 @@ use wasm_bindgen::prelude::*;
 #[cfg(web_sys_unstable_apis)]
 #[wasm_bindgen]
 extern "C" {
-    # [wasm_bindgen (extends = :: js_sys :: Object , js_name = MLTensor , typescript_type = "MLTensor")]
+    #[wasm_bindgen(
+        extends = "::js_sys::Object",
+        js_name = "MLTensor",
+        typescript_type = "MLTensor"
+    )]
     #[derive(Debug, Clone, PartialEq, Eq)]
     #[doc = "The `MlTensor` class."]
     #[doc = ""]
@@ -18,7 +22,7 @@ extern "C" {
     pub type MlTensor;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperandDataType")]
-    # [wasm_bindgen (structural , method , getter , js_class = "MLTensor" , js_name = dataType)]
+    #[wasm_bindgen(method, getter, js_class = "MLTensor", js_name = "dataType")]
     #[doc = "Getter for the `dataType` field of this object."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLTensor/dataType)"]
@@ -29,7 +33,7 @@ extern "C" {
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
     pub fn data_type(this: &MlTensor) -> MlOperandDataType;
     #[cfg(web_sys_unstable_apis)]
-    # [wasm_bindgen (structural , method , getter , js_class = "MLTensor" , js_name = shape)]
+    #[wasm_bindgen(method, getter, js_class = "MLTensor", js_name = "shape")]
     #[doc = "Getter for the `shape` field of this object."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLTensor/shape)"]
@@ -40,7 +44,7 @@ extern "C" {
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
     pub fn shape(this: &MlTensor) -> ::js_sys::Array<::js_sys::Number>;
     #[cfg(web_sys_unstable_apis)]
-    # [wasm_bindgen (structural , method , getter , js_class = "MLTensor" , js_name = readable)]
+    #[wasm_bindgen(method, getter, js_class = "MLTensor", js_name = "readable")]
     #[doc = "Getter for the `readable` field of this object."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLTensor/readable)"]
@@ -51,7 +55,7 @@ extern "C" {
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
     pub fn readable(this: &MlTensor) -> bool;
     #[cfg(web_sys_unstable_apis)]
-    # [wasm_bindgen (structural , method , getter , js_class = "MLTensor" , js_name = writable)]
+    #[wasm_bindgen(method, getter, js_class = "MLTensor", js_name = "writable")]
     #[doc = "Getter for the `writable` field of this object."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLTensor/writable)"]
@@ -62,7 +66,7 @@ extern "C" {
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
     pub fn writable(this: &MlTensor) -> bool;
     #[cfg(web_sys_unstable_apis)]
-    # [wasm_bindgen (structural , method , getter , js_class = "MLTensor" , js_name = constant)]
+    #[wasm_bindgen(method, getter, js_class = "MLTensor", js_name = "constant")]
     #[doc = "Getter for the `constant` field of this object."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLTensor/constant)"]
@@ -73,7 +77,7 @@ extern "C" {
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
     pub fn constant(this: &MlTensor) -> bool;
     #[cfg(web_sys_unstable_apis)]
-    # [wasm_bindgen (method , structural , js_class = "MLTensor" , js_name = destroy)]
+    #[wasm_bindgen(method, js_class = "MLTensor")]
     #[doc = "The `destroy()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLTensor/destroy)"]

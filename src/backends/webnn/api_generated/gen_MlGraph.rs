@@ -5,7 +5,11 @@ use wasm_bindgen::prelude::*;
 #[cfg(web_sys_unstable_apis)]
 #[wasm_bindgen]
 extern "C" {
-    # [wasm_bindgen (extends = :: js_sys :: Object , js_name = MLGraph , typescript_type = "MLGraph")]
+    #[wasm_bindgen(
+        extends = "::js_sys::Object",
+        js_name = "MLGraph",
+        typescript_type = "MLGraph"
+    )]
     #[derive(Debug, Clone, PartialEq, Eq)]
     #[doc = "The `MlGraph` class."]
     #[doc = ""]
@@ -17,7 +21,7 @@ extern "C" {
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
     pub type MlGraph;
     #[cfg(web_sys_unstable_apis)]
-    # [wasm_bindgen (method , structural , js_class = "MLGraph" , js_name = destroy)]
+    #[wasm_bindgen(method, js_class = "MLGraph")]
     #[doc = "The `destroy()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraph/destroy)"]

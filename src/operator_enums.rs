@@ -1,7 +1,7 @@
 //! Enumerations of the WebNN IDL (`MLOperandDataType`, layouts, rounding, padding modes).
 
 use serde::{Deserialize, Serialize};
-use strum::{AsRefStr, EnumString, IntoStaticStr};
+use strum::{AsRefStr, EnumString, IntoStaticStr, VariantArray};
 
 /// Operand data type of the WebNN API. <https://www.w3.org/TR/webnn/#enumdef-mloperanddatatype>
 ///
@@ -19,6 +19,7 @@ use strum::{AsRefStr, EnumString, IntoStaticStr};
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -113,6 +114,7 @@ impl MLOperandDataType {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -137,6 +139,7 @@ pub enum MLLstmWeightLayout {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -161,6 +164,7 @@ pub enum MLRoundingType {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -185,6 +189,7 @@ pub enum MLInterpolationMode {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -212,6 +217,7 @@ pub enum MLRecurrentNetworkDirection {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -241,6 +247,7 @@ pub enum MLConv2dFilterOperandLayout {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -267,6 +274,7 @@ pub enum MLConvTranspose2dFilterOperandLayout {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -293,6 +301,7 @@ pub enum MLRecurrentNetworkActivation {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -318,6 +327,7 @@ pub enum MLGruWeightLayout {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -343,6 +353,7 @@ pub enum MLInputOperandLayout {
     EnumString,
     AsRefStr,
     IntoStaticStr,
+    VariantArray,
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -495,6 +506,27 @@ mod test {
         check_strings!(MLPaddingMode {
             Constant => "constant", Edge => "edge", Reflection => "reflection",
         });
+    }
+
+    #[test]
+    fn variant_array_is_available() {
+        assert_eq!(
+            "MLConv2dFilterOperandLayout variants are: [Oihw, Hwio, Ohwi, Ihwo]",
+            format!(
+                "MLConv2dFilterOperandLayout variants are: {:?}",
+                MLConv2dFilterOperandLayout::VARIANTS
+            )
+        );
+        assert_eq!(
+            "MLConv2dFilterOperandLayout as strings are: [\"oihw\", \"hwio\", \"ohwi\", \"ihwo\"]",
+            format!(
+                "MLConv2dFilterOperandLayout as strings are: {:?}",
+                MLConv2dFilterOperandLayout::VARIANTS
+                    .iter()
+                    .map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+            )
+        );
     }
 
     #[test]

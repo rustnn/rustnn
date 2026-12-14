@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::*;
 #[cfg(web_sys_unstable_apis)]
 #[wasm_bindgen]
 extern "C" {
-    # [wasm_bindgen (extends = :: js_sys :: Object , js_name = MLConvTranspose2dOptions)]
+    #[wasm_bindgen(extends = "::js_sys::Object", js_name = "MLConvTranspose2dOptions")]
     #[derive(Debug, Clone, PartialEq, Eq)]
     #[doc = "The `MlConvTranspose2dOptions` dictionary."]
     #[doc = ""]

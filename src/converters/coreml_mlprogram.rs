@@ -290,6 +290,10 @@ fn rewrite_constants(
     } else {
         super::coreml_blockwise::apply(graph.to_mut(), chains)
     };
+    // Keep reflection pads off the size-1 axis Core ML's Intel CPU kernel divides by.
+    if super::coreml_reflect_pad::needs_rewrite(&graph) {
+        super::coreml_reflect_pad::rewrite_reflect_pads(graph.to_mut());
+    }
     (graph, blockwise)
 }
 

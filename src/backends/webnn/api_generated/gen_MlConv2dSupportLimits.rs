@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::*;
 #[cfg(web_sys_unstable_apis)]
 #[wasm_bindgen]
 extern "C" {
-    # [wasm_bindgen (extends = :: js_sys :: Object , js_name = MLConv2dSupportLimits)]
+    #[wasm_bindgen(extends = "::js_sys::Object", js_name = "MLConv2dSupportLimits")]
     #[derive(Debug, Clone, PartialEq, Eq)]
     #[doc = "The `MlConv2dSupportLimits` dictionary."]
     #[doc = ""]

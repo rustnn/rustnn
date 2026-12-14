@@ -189,6 +189,47 @@ fn slice_ends_from_extents(
         .collect()
 }
 
+/// A permutation whose `TRANSPOSE` of `in_shape` yields `out_shape` with the input `axis`
+/// last, i.e. output dimension `i` is `in_shape[perm[i]]` and `perm[last] == axis`.
+///
+/// Returns `None` when the shapes are not permutations of each other or no such order exists.
+/// Ranks above six are left to the caller's default path.
+fn axis_last_permutation(in_shape: &[i32], out_shape: &[i32], axis: usize) -> Option<Vec<i32>> {
+    fn search(
+        in_shape: &[i32],
+        out_shape: &[i32],
+        axis: usize,
+        perm: &mut [usize],
+        used: &mut [bool],
+        pos: usize,
+    ) -> bool {
+        if pos == perm.len() {
+            return perm[perm.len() - 1] == axis;
+        }
+        for candidate in 0..perm.len() {
+            if used[candidate] || in_shape[candidate] != out_shape[pos] {
+                continue;
+            }
+            used[candidate] = true;
+            perm[pos] = candidate;
+            if search(in_shape, out_shape, axis, perm, used, pos + 1) {
+                return true;
+            }
+            used[candidate] = false;
+        }
+        false
+    }
+
+    let rank = in_shape.len();
+    if rank != out_shape.len() || rank > 6 || axis >= rank {
+        return None;
+    }
+    let mut perm = vec![0usize; rank];
+    let mut used = vec![false; rank];
+    search(in_shape, out_shape, axis, &mut perm, &mut used, 0)
+        .then(|| perm.iter().map(|&value| value as i32).collect())
+}
+
 macro_rules! scalar_const {
     ($ctx:expr, $name:expr, $val:expr, $tfl_type:expr) => {{
         // The bytes have to match the tensor's own type: an f32 payload in an int8 or
@@ -3337,6 +3378,7 @@ impl<'a> TfliteContext<'a> {
     fn build_softmax_op(
         &mut self,
         op: &Operation,
+        graph: &GraphInfo,
         tensor_map: &HashMap<u32, u32>,
         operator_offsets: &mut Vec<WIPOffset<tflite::Operator<'a>>>,
         in_tensor: i32,
@@ -3346,6 +3388,65 @@ impl<'a> TfliteContext<'a> {
         if let Operation::Softmax { axis, .. } = op {
             let rank = in_shape.len() as i32;
             if rank > 0 && *axis as i32 != rank - 1 {
+                let out_id = op.outputs()[0];
+                let out_shape: Vec<i32> = graph
+                    .operand(out_id)
+                    .map(|operand| dimensions_to_i32(&operand.descriptor.shape))
+                    .unwrap_or_else(|| in_shape.to_vec());
+
+                // The NHWC rewrite can relaid out an operand that feeds a spatial op without
+                // remapping the op that produces it. The declared output is then a permutation
+                // of the softmax input: fold the axis-to-last transpose into that permutation
+                // and softmax directly into the output tensor. Transposing back to the input
+                // layout would contradict the declared output and leave TFLite's transpose to
+                // resize the tensor behind the next op's back.
+                if out_shape != in_shape
+                    && let Some(perm) = axis_last_permutation(in_shape, &out_shape, *axis as usize)
+                {
+                    let perm_b = perm
+                        .iter()
+                        .flat_map(|&v| v.to_le_bytes())
+                        .collect::<Vec<_>>();
+                    let perm_t =
+                        self.add_constant("sm_perm", &[rank], tflite::TensorType::INT32, &perm_b);
+                    let mid_t = self.add_tensor("sm_mid", &out_shape, in_type, 0);
+                    let oc_t = self.add_opcode(std_op::TRANSPOSE, 1);
+                    let iv_t = self.fbb.create_vector(&[in_tensor, perm_t as i32]);
+                    let ov_t = self.fbb.create_vector(&[mid_t as i32]);
+                    operator_offsets.push(tflite::Operator::create(
+                        &mut self.fbb,
+                        &tflite::OperatorArgs {
+                            opcode_index: oc_t,
+                            inputs: Some(iv_t),
+                            outputs: Some(ov_t),
+                            builtin_options: None,
+                            builtin_options_type: tflite::BuiltinOptions::NONE,
+                            ..Default::default()
+                        },
+                    ));
+
+                    let out_t = *tensor_map.get(&out_id).unwrap_or(&out_id) as i32;
+                    let oc_s = self.add_opcode(std_op::SOFTMAX, 1);
+                    let iv_s = self.fbb.create_vector(&[mid_t as i32]);
+                    let ov_s = self.fbb.create_vector(&[out_t]);
+                    let so = tflite::SoftmaxOptions::create(
+                        &mut self.fbb,
+                        &tflite::SoftmaxOptionsArgs { beta: 1.0 },
+                    );
+                    operator_offsets.push(tflite::Operator::create(
+                        &mut self.fbb,
+                        &tflite::OperatorArgs {
+                            opcode_index: oc_s,
+                            inputs: Some(iv_s),
+                            outputs: Some(ov_s),
+                            builtin_options: Some(so.as_union_value()),
+                            builtin_options_type: tflite::BuiltinOptions::SoftmaxOptions,
+                            ..Default::default()
+                        },
+                    ));
+                    return true;
+                }
+
                 let last = (rank - 1) as usize;
                 let mut perm: Vec<i32> = (0..rank).collect();
                 perm.swap(*axis as usize, last);
@@ -7613,6 +7714,7 @@ fn build_native_operators<'a>(
         // Softmax: TFLite only supports last-axis. TRANSPOSE workaround for non-last-axis.
         if ctx.build_softmax_op(
             op,
+            graph,
             &tensor_map,
             &mut operator_offsets,
             in_tensor,
