@@ -3,6 +3,24 @@
 //! using CoreML's Objective-C API.
 
 #![cfg(feature = "coreml-runtime")]
+// Outside Apple targets every Objective-C message is a stand-in that never returns
+// (see coreml_objc.rs), so the code after it and the names inside it look unused there.
+#![cfg_attr(
+    not(target_vendor = "apple"),
+    allow(
+        unreachable_code,
+        unused_imports,
+        unused_macros,
+        unused_variables,
+        unused_mut,
+        unused_unsafe,
+        unused_assignments,
+        private_interfaces,
+        dead_code,
+        clippy::diverging_sub_expression,
+        clippy::never_loop
+    )
+)]
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
@@ -13,10 +31,9 @@ use std::ptr;
 use std::sync::Arc;
 use std::sync::mpsc;
 
-use block::ConcreteBlock;
-use objc::rc::autoreleasepool;
-use objc::runtime::{Class, Object};
-use objc::{class, msg_send, sel, sel_impl};
+#[path = "coreml_objc.rs"]
+mod objc_bridge;
+use objc_bridge::{AnyClass, AnyObject, Bool, RcBlock, autoreleasepool, class, msg_send, sel};
 
 use super::coreml_dtype::{ArrayLayout, NativeType, boundary_error, from_native, to_native};
 #[cfg(any(target_vendor = "apple", test))]
@@ -62,7 +79,7 @@ unsafe extern "C" {}
 #[cfg(target_vendor = "apple")]
 #[link(name = "CoreML", kind = "framework")]
 unsafe extern "C" {
-    static MLModelCreatorDefinedKey: *mut Object;
+    static MLModelCreatorDefinedKey: *mut AnyObject;
 }
 
 // Objective-C++ exception firewall (src/executors/coreml_shim.mm).
@@ -70,37 +87,37 @@ unsafe extern "C" {
 #[cfg(target_vendor = "apple")]
 unsafe extern "C" {
     fn rustnn_coreml_compile(
-        model_url: *mut Object,
-        out_url: *mut *mut Object,
+        model_url: *mut AnyObject,
+        out_url: *mut *mut AnyObject,
         error: *mut c_char,
         error_length: usize,
     ) -> i32;
     fn rustnn_coreml_load(
-        compiled_url: *mut Object,
-        configuration: *mut Object,
-        out_model: *mut *mut Object,
+        compiled_url: *mut AnyObject,
+        configuration: *mut AnyObject,
+        out_model: *mut *mut AnyObject,
         error: *mut c_char,
         error_length: usize,
     ) -> i32;
     fn rustnn_coreml_predict(
-        model: *mut Object,
-        features: *mut Object,
-        out_provider: *mut *mut Object,
+        model: *mut AnyObject,
+        features: *mut AnyObject,
+        out_provider: *mut *mut AnyObject,
         error: *mut c_char,
         error_length: usize,
     ) -> i32;
     fn rustnn_coreml_new_state(
-        model: *mut Object,
-        out_state: *mut *mut Object,
+        model: *mut AnyObject,
+        out_state: *mut *mut AnyObject,
         error: *mut c_char,
         error_length: usize,
     ) -> i32;
     fn rustnn_coreml_predict_stateful(
-        model: *mut Object,
-        features: *mut Object,
-        state: *mut Object,
-        backings: *mut Object,
-        out_provider: *mut *mut Object,
+        model: *mut AnyObject,
+        features: *mut AnyObject,
+        state: *mut AnyObject,
+        backings: *mut AnyObject,
+        out_provider: *mut *mut AnyObject,
         error: *mut c_char,
         error_length: usize,
     ) -> i32;
@@ -114,8 +131,8 @@ unsafe extern "C" {
 /// mirrors the native shim; no output pointers are initialized on failure.
 #[cfg(not(target_vendor = "apple"))]
 pub unsafe extern "C" fn rustnn_coreml_compile(
-    _model_url: *mut Object,
-    _out_url: *mut *mut Object,
+    _model_url: *mut AnyObject,
+    _out_url: *mut *mut AnyObject,
     _error: *mut c_char,
     _error_length: usize,
 ) -> i32 {
@@ -128,9 +145,9 @@ pub unsafe extern "C" fn rustnn_coreml_compile(
 /// mirrors the native shim; no output pointers are initialized on failure.
 #[cfg(not(target_vendor = "apple"))]
 pub unsafe extern "C" fn rustnn_coreml_load(
-    _compiled_url: *mut Object,
-    _configuration: *mut Object,
-    _out_model: *mut *mut Object,
+    _compiled_url: *mut AnyObject,
+    _configuration: *mut AnyObject,
+    _out_model: *mut *mut AnyObject,
     _error: *mut c_char,
     _error_length: usize,
 ) -> i32 {
@@ -143,9 +160,9 @@ pub unsafe extern "C" fn rustnn_coreml_load(
 /// mirrors the native shim; no output pointers are initialized on failure.
 #[cfg(not(target_vendor = "apple"))]
 pub unsafe extern "C" fn rustnn_coreml_predict(
-    _model: *mut Object,
-    _features: *mut Object,
-    _out_provider: *mut *mut Object,
+    _model: *mut AnyObject,
+    _features: *mut AnyObject,
+    _out_provider: *mut *mut AnyObject,
     _error: *mut c_char,
     _error_length: usize,
 ) -> i32 {
@@ -158,8 +175,8 @@ pub unsafe extern "C" fn rustnn_coreml_predict(
 /// mirrors the native shim; no output pointers are initialized on failure.
 #[cfg(not(target_vendor = "apple"))]
 pub unsafe extern "C" fn rustnn_coreml_new_state(
-    _model: *mut Object,
-    _out_state: *mut *mut Object,
+    _model: *mut AnyObject,
+    _out_state: *mut *mut AnyObject,
     _error: *mut c_char,
     _error_length: usize,
 ) -> i32 {
@@ -172,11 +189,11 @@ pub unsafe extern "C" fn rustnn_coreml_new_state(
 /// mirrors the native shim; no output pointers are initialized on failure.
 #[cfg(not(target_vendor = "apple"))]
 pub unsafe extern "C" fn rustnn_coreml_predict_stateful(
-    _model: *mut Object,
-    _features: *mut Object,
-    _state: *mut Object,
-    _backings: *mut Object,
-    _out_provider: *mut *mut Object,
+    _model: *mut AnyObject,
+    _features: *mut AnyObject,
+    _state: *mut AnyObject,
+    _backings: *mut AnyObject,
+    _out_provider: *mut *mut AnyObject,
     _error: *mut c_char,
     _error_length: usize,
 ) -> i32 {
@@ -186,14 +203,14 @@ pub unsafe extern "C" fn rustnn_coreml_predict_stateful(
 /// A retained `MLState` holding the carried-state pairs of one compiled model
 /// (`read_state` / `write_state` inside the program). Created zero-initialized by
 /// [`CompiledCoremlModel::new_state`]; a prediction updates it in place.
-pub(crate) struct CoremlState(*mut Object);
+pub(crate) struct CoremlState(*mut AnyObject);
 
 // SAFETY: exclusively owned, used only by synchronous calls on one thread at a time
 // (no Sync impl), like `CompiledCoremlModel`.
 unsafe impl Send for CoremlState {}
 
 impl CoremlState {
-    pub(crate) fn as_ptr(&self) -> *mut Object {
+    pub(crate) fn as_ptr(&self) -> *mut AnyObject {
         self.0
     }
 }
@@ -218,12 +235,12 @@ impl Drop for CoremlState {
 /// `return`/`?`), balancing any +1 ownership we hold: the retain transferred by
 /// the shim's `__bridge_retained` casts, or objects we created via
 /// `new`/`alloc`+`init`.
-struct ReleaseOnDrop(*mut Object);
+struct ReleaseOnDrop(*mut AnyObject);
 
 impl ReleaseOnDrop {
     /// Take the pointer back out without releasing, handing ownership (+1)
     /// to the caller.
-    fn into_inner(self) -> *mut Object {
+    fn into_inner(self) -> *mut AnyObject {
         let ptr = self.0;
         std::mem::forget(self);
         ptr
@@ -330,7 +347,7 @@ pub fn run_coreml_zeroed_cached_with_weights(
     inputs: &HashMap<String, OperandDescriptor>,
     compiled_path: Option<&Path>,
 ) -> Result<Vec<CoremlRunAttempt>, GraphError> {
-    autoreleasepool(|| {
+    autoreleasepool(|_| {
         run_impl_zeroed_with_weights(model_bytes, weights_data, inputs, compiled_path)
     })
 }
@@ -357,7 +374,7 @@ pub fn run_coreml_with_inputs_with_weights(
     weights_data: Option<&[u8]>,
     inputs: Vec<CoremlInput>,
 ) -> Result<Vec<CoremlRunAttempt>, GraphError> {
-    autoreleasepool(|| {
+    autoreleasepool(|_| {
         run_impl_with_inputs_with_weights(model_bytes, weights_data, inputs, None, None, None)
     })
 }
@@ -374,7 +391,7 @@ pub fn run_coreml_with_inputs_cached(
     inputs: Vec<CoremlInput>,
     cache_path: Option<&Path>,
 ) -> Result<Vec<CoremlRunAttempt>, GraphError> {
-    autoreleasepool(|| {
+    autoreleasepool(|_| {
         run_impl_with_inputs_with_weights(model_bytes, None, inputs, cache_path, None, None)
     })
 }
@@ -394,7 +411,7 @@ pub fn run_coreml_with_inputs_checked(
     input_descriptors: &HashMap<String, OperandDescriptor>,
     output_descriptors: &HashMap<String, OperandDescriptor>,
 ) -> Result<Vec<CoremlRunAttempt>, GraphError> {
-    autoreleasepool(|| {
+    autoreleasepool(|_| {
         run_impl_with_inputs_with_weights(
             model_bytes,
             None,
@@ -422,7 +439,7 @@ pub fn run_coreml_with_inputs_checked(
 /// move to the thread that runs it, matching CoreML's single-threaded usage model.
 pub(crate) struct CompiledCoremlModel {
     /// Retained `MLModel` Objective-C object.
-    model: *mut Object,
+    model: *mut AnyObject,
     /// Compute unit the model was successfully loaded with (diagnostic only).
     compute_unit: &'static str,
     diagnostics: CoremlLoadDiagnostics,
@@ -522,11 +539,11 @@ impl CoremlFeatureAliases<'_> {
 enum CoremlModelBacking {
     InMemory {
         /// Retained `MLModelAsset`. CoreML may refer to it after loading.
-        asset: *mut Object,
+        asset: *mut AnyObject,
         /// Retained model specification data backing `asset`.
-        specification_data: *mut Object,
+        specification_data: *mut AnyObject,
         /// Retained external weights data backing `asset`, if any.
-        weights_data: Option<*mut Object>,
+        weights_data: Option<*mut AnyObject>,
     },
     OnDisk {
         compiled_dir: PathBuf,
@@ -596,7 +613,7 @@ impl CompiledCoremlModel {
     /// A fresh, zero-initialized `MLState` for this model (iOS 18 / macOS 15). Every
     /// carried-state pair starts from zeros; call again to reset the carried values.
     pub(crate) fn new_state(&self) -> Result<CoremlState, GraphError> {
-        let mut state: *mut Object = ptr::null_mut();
+        let mut state: *mut AnyObject = ptr::null_mut();
         let mut error = [0u8; 1024];
         let status = unsafe {
             rustnn_coreml_new_state(
@@ -701,14 +718,14 @@ fn compile_model_from_asset(
     trace: &mut LoadTrace,
 ) -> Result<CompiledCoremlModel, GraphError> {
     let route = CoremlLoadRoute::InMemoryAsset;
-    autoreleasepool(|| unsafe {
+    autoreleasepool(|_| unsafe {
         let (asset, specification_data, retained_weights_data) = trace.prepare(route, || {
             create_in_memory_model_asset(model_bytes, weights_data)
         })?;
         let loaded = trace.policies(route, |code| {
-            let config: *mut Object = msg_send![class!(MLModelConfiguration), new];
+            let config: *mut AnyObject = msg_send![class!(MLModelConfiguration), new];
             let _config_guard = ReleaseOnDrop(config);
-            let () = msg_send![config, setComputeUnits: code];
+            let () = msg_send![config, setComputeUnits: code as isize];
             load_model_asset(asset, config)
         });
         if let Ok((model, name)) = loaded {
@@ -790,19 +807,19 @@ fn compile_model_from_compiled_dir(
     prepare: impl FnOnce(
         &[u8],
         Option<&[u8]>,
-    ) -> Result<(*mut Object, PathBuf, Option<TempModelSource>), GraphError>,
+    ) -> Result<(*mut AnyObject, PathBuf, Option<TempModelSource>), GraphError>,
 ) -> Result<CompiledCoremlModel, GraphError> {
-    autoreleasepool(|| unsafe {
+    autoreleasepool(|_| unsafe {
         let (compiled_url, compiled_dir, temp_model) = trace.prepare(route, || {
             prepare(model_bytes, weights_data.map(|bytes| bytes.as_slice()))
         })?;
         // Owned (+1) by us; released when this function returns on any path.
         let _compiled_url_guard = ReleaseOnDrop(compiled_url);
         let loaded = trace.policies(route, |code| {
-            let config: *mut Object = msg_send![class!(MLModelConfiguration), new];
+            let config: *mut AnyObject = msg_send![class!(MLModelConfiguration), new];
             let _config_guard = ReleaseOnDrop(config);
-            let () = msg_send![config, setComputeUnits: code];
-            let mut model: *mut Object = ptr::null_mut();
+            let () = msg_send![config, setComputeUnits: code as isize];
+            let mut model: *mut AnyObject = ptr::null_mut();
             let mut error = [0u8; 1024];
             let status = rustnn_coreml_load(
                 compiled_url,
@@ -856,19 +873,18 @@ fn compile_model_from_compiled_dir(
 /// deallocator drops an `Arc` clone, so the bytes stay valid for as long as
 /// EITHER the caller's `Arc` or the `NSData` lives — however long CoreML
 /// internally retains the latter. Returns an owned (+1) object.
-unsafe fn nsdata_from_arc(buffer: &Arc<Vec<u8>>) -> Result<*mut Object, GraphError> {
+unsafe fn nsdata_from_arc(buffer: &Arc<Vec<u8>>) -> Result<*mut AnyObject, GraphError> {
     let bytes = buffer.as_ptr() as *mut c_void;
     let length = buffer.len();
     let raw = Arc::into_raw(Arc::clone(buffer)) as usize;
     // NSData calls the deallocator exactly once, when its storage is freed.
-    let deallocator = ConcreteBlock::new(move |_bytes: *mut c_void, _length: usize| {
+    let deallocator = RcBlock::new(move |_bytes: *mut c_void, _length: usize| {
         drop(unsafe { Arc::from_raw(raw as *const Vec<u8>) });
-    })
-    .copy();
-    let data: *mut Object = msg_send![class!(NSData), alloc];
-    let data: *mut Object = msg_send![data,
-        initWithBytesNoCopy: bytes
-        length: length
+    });
+    let data: *mut AnyObject = msg_send![class!(NSData), alloc];
+    let data: *mut AnyObject = msg_send![data,
+        initWithBytesNoCopy: bytes,
+        length: length,
         deallocator: &*deallocator];
     if data.is_null() {
         // Never observed in practice; leak the Arc clone rather than risk a
@@ -887,8 +903,8 @@ unsafe fn nsdata_from_arc(buffer: &Arc<Vec<u8>>) -> Result<*mut Object, GraphErr
 unsafe fn create_in_memory_model_asset(
     model_bytes: &Arc<Vec<u8>>,
     weights: Option<&Arc<Vec<u8>>>,
-) -> Result<(*mut Object, *mut Object, Option<*mut Object>), GraphError> {
-    let Some(asset_class) = Class::get("MLModelAsset") else {
+) -> Result<(*mut AnyObject, *mut AnyObject, Option<*mut AnyObject>), GraphError> {
+    let Some(asset_class) = AnyClass::get(c"MLModelAsset") else {
         return Err(GraphError::CoremlRuntimeFailed {
             reason: "in-memory CoreML model loading requires macOS 15 or newer".to_string(),
         });
@@ -896,9 +912,9 @@ unsafe fn create_in_memory_model_asset(
     // macOS 14 has `MLModelAsset` but not the blob-mapping constructor (macOS 15); sending
     // it raises an Objective-C exception that aborts the process.
     if weights.is_some() {
-        let responds: objc::runtime::BOOL = msg_send![asset_class,
+        let responds: Bool = msg_send![asset_class,
             respondsToSelector: sel!(modelAssetWithSpecificationData:blobMapping:error:)];
-        if responds == objc::runtime::NO {
+        if responds == Bool::NO {
             return Err(GraphError::CoremlRuntimeFailed {
                 reason: "in-memory CoreML model loading with external weights requires macOS \
                          15 or newer"
@@ -907,12 +923,12 @@ unsafe fn create_in_memory_model_asset(
         }
     }
 
-    let specification_data: *mut Object = unsafe { nsdata_from_arc(model_bytes)? };
+    let specification_data: *mut AnyObject = unsafe { nsdata_from_arc(model_bytes)? };
 
-    let mut error: *mut Object = ptr::null_mut();
-    let (asset, weights_data): (*mut Object, Option<*mut Object>) = match weights {
+    let mut error: *mut AnyObject = ptr::null_mut();
+    let (asset, weights_data): (*mut AnyObject, Option<*mut AnyObject>) = match weights {
         Some(weights) => {
-            let weights_data: *mut Object = match unsafe { nsdata_from_arc(weights) } {
+            let weights_data: *mut AnyObject = match unsafe { nsdata_from_arc(weights) } {
                 Ok(data) => data,
                 Err(err) => {
                     let _: () = msg_send![specification_data, release];
@@ -923,18 +939,18 @@ unsafe fn create_in_memory_model_asset(
             // BlobFileValue stores `@model_path/weights/weights.bin`. For an
             // in-memory asset CoreML expects the path relative to `@model_path`.
             let relative_path = unsafe { nsstring_from_str("weights/weights.bin")? };
-            let blob_url: *mut Object = msg_send![class!(NSURL), fileURLWithPath: relative_path];
-            let mapping: *mut Object = msg_send![class!(NSDictionary),
-                dictionaryWithObject: weights_data forKey: blob_url];
-            let asset: *mut Object = msg_send![asset_class,
-                modelAssetWithSpecificationData: specification_data
-                blobMapping: mapping
+            let blob_url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: relative_path];
+            let mapping: *mut AnyObject = msg_send![class!(NSDictionary),
+                dictionaryWithObject: weights_data, forKey: blob_url];
+            let asset: *mut AnyObject = msg_send![asset_class,
+                modelAssetWithSpecificationData: specification_data,
+                blobMapping: mapping,
                 error: &mut error];
             (asset, Some(weights_data))
         }
         None => {
-            let asset: *mut Object = msg_send![asset_class,
-                modelAssetWithSpecificationData: specification_data
+            let asset: *mut AnyObject = msg_send![asset_class,
+                modelAssetWithSpecificationData: specification_data,
                 error: &mut error];
             (asset, None)
         }
@@ -948,7 +964,7 @@ unsafe fn create_in_memory_model_asset(
         }
         return Err(GraphError::CoremlRuntimeFailed { reason });
     }
-    let _: *mut Object = msg_send![asset, retain];
+    let _: *mut AnyObject = msg_send![asset, retain];
     Ok((asset, specification_data, weights_data))
 }
 
@@ -956,32 +972,31 @@ unsafe fn create_in_memory_model_asset(
 /// compilation contract. The callback retains the model before its autorelease
 /// scope ends and transfers that ownership to the caller.
 unsafe fn load_model_asset(
-    asset: *mut Object,
-    configuration: *mut Object,
-) -> Result<*mut Object, String> {
+    asset: *mut AnyObject,
+    configuration: *mut AnyObject,
+) -> Result<*mut AnyObject, String> {
     let (sender, receiver) = mpsc::sync_channel(1);
-    let completion = ConcreteBlock::new(move |model: *mut Object, error: *mut Object| {
+    let completion = RcBlock::new(move |model: *mut AnyObject, error: *mut AnyObject| {
         let result = if model.is_null() {
             Err(unsafe { ns_error_to_string(error, "MLModelAsset load failed") })
         } else {
             unsafe {
-                let _: *mut Object = msg_send![model, retain];
+                let _: *mut AnyObject = msg_send![model, retain];
             }
             Ok(model as usize)
         };
         let _ = sender.send(result);
-    })
-    .copy();
+    });
 
     let (): () = msg_send![class!(MLModel),
-        loadModelAsset: asset
-        configuration: configuration
+        loadModelAsset: asset,
+        configuration: configuration,
         completionHandler: &*completion];
 
     receiver
         .recv()
         .map_err(|_| "MLModelAsset load callback was dropped".to_string())?
-        .map(|model| model as *mut Object)
+        .map(|model| model as *mut AnyObject)
 }
 
 /// Run a compiled CoreML model with raw-byte inputs, returning raw-byte outputs by name.
@@ -1000,16 +1015,16 @@ pub(crate) fn run_coreml_bytes(
         &model.aliases.constant_copies,
         output_descriptors,
     )?);
-    autoreleasepool(|| unsafe {
-        let dict: *mut Object = msg_send![class!(NSMutableDictionary), dictionary];
+    autoreleasepool(|_| unsafe {
+        let dict: *mut AnyObject = msg_send![class!(NSMutableDictionary), dictionary];
 
         // Query the model's declared input types so the MLMultiArray we build matches
         // exactly what CoreML expects. Using our own dtype codes here is unsafe: an
         // array created with a code CoreML does not recognize (e.g. a bare `16` for
         // Float16) is treated as Float32, so CoreML reads past our 2-bytes-per-element
         // buffer -- garbage for small tensors, an out-of-bounds crash for large ones.
-        let model_description: *mut Object = msg_send![model.model, modelDescription];
-        let input_descs: *mut Object = msg_send![model_description, inputDescriptionsByName];
+        let model_description: *mut AnyObject = msg_send![model.model, modelDescription];
+        let input_descs: *mut AnyObject = msg_send![model_description, inputDescriptionsByName];
 
         for (name, input) in inputs {
             let physical = model.aliases.inputs.get(name).unwrap_or(name);
@@ -1031,18 +1046,18 @@ pub(crate) fn run_coreml_bytes(
                 .unwrap_or_else(|| map_dtype(input.descriptor.data_type));
             let array = create_multi_array(&shape_i64, code)?;
             fill_multiarray_from_bytes(array, input.data, input.descriptor.data_type, code)?;
-            let feature_value: *mut Object =
+            let feature_value: *mut AnyObject =
                 msg_send![class!(MLFeatureValue), featureValueWithMultiArray: array];
-            let () = msg_send![dict, setObject: feature_value forKey: key];
+            let () = msg_send![dict, setObject: feature_value, forKey: key];
         }
 
         let _compact_input_owners =
             input_views::bind(model.model, dict, &model.aliases.compact_input_views)?;
 
-        let mut create_error: *mut Object = ptr::null_mut();
-        let provider_alloc: *mut Object = msg_send![class!(MLDictionaryFeatureProvider), alloc];
-        let provider: *mut Object =
-            msg_send![provider_alloc, initWithDictionary: dict error: &mut create_error];
+        let mut create_error: *mut AnyObject = ptr::null_mut();
+        let provider_alloc: *mut AnyObject = msg_send![class!(MLDictionaryFeatureProvider), alloc];
+        let provider: *mut AnyObject =
+            msg_send![provider_alloc, initWithDictionary: dict, error: &mut create_error];
         if provider.is_null() {
             return Err(GraphError::CoremlRuntimeFailed {
                 reason: ns_error_to_string(create_error, "MLDictionaryFeatureProvider init failed"),
@@ -1050,7 +1065,7 @@ pub(crate) fn run_coreml_bytes(
         }
         let _provider_guard = ReleaseOnDrop(provider);
 
-        let mut output_provider: *mut Object = ptr::null_mut();
+        let mut output_provider: *mut AnyObject = ptr::null_mut();
         let mut error = [0u8; 1024];
         let status = match state {
             Some(state) => rustnn_coreml_predict_stateful(
@@ -1088,13 +1103,13 @@ pub(crate) fn run_coreml_bytes(
             }
             let physical = model.aliases.outputs.get(name).unwrap_or(name);
             let key = nsstring_from_str(physical)?;
-            let value: *mut Object = msg_send![output_provider, featureValueForName: key];
+            let value: *mut AnyObject = msg_send![output_provider, featureValueForName: key];
             if value.is_null() {
                 return Err(GraphError::CoremlRuntimeFailed {
                     reason: format!("model did not produce output `{name}`"),
                 });
             }
-            let array: *mut Object = msg_send![value, multiArrayValue];
+            let array: *mut AnyObject = msg_send![value, multiArrayValue];
             if array.is_null() {
                 return Err(GraphError::CoremlRuntimeFailed {
                     reason: format!("output `{name}` is not a MLMultiArray"),
@@ -1203,16 +1218,17 @@ fn validate_constant_copy_output(
 /// Read the actual allocation type and validate layout metadata before touching
 /// its storage. CoreML strides are element offsets, not byte offsets.
 unsafe fn multiarray_storage(
-    array: *mut Object,
+    array: *mut AnyObject,
 ) -> Result<(NativeType, ArrayLayout, *mut u8), GraphError> {
-    let code: i64 = msg_send![array, dataType];
+    let code: isize = msg_send![array, dataType];
+    let code = code as i64;
     let kind = NativeType::from_code(code)?;
     let count: isize = msg_send![array, count];
     let count = usize::try_from(count)
         .map_err(|_| boundary_error("negative MLMultiArray element count"))?;
-    let shape: *mut Object = msg_send![array, shape];
+    let shape: *mut AnyObject = msg_send![array, shape];
     let shape = unsafe { nsarray_to_i64_vec(shape)? };
-    let strides: *mut Object = msg_send![array, strides];
+    let strides: *mut AnyObject = msg_send![array, strides];
     let strides = unsafe { nsarray_to_i64_vec(strides)? };
     let layout = ArrayLayout::new(&shape, &strides, count, kind.element_size())?;
     let data: *mut c_void = msg_send![array, dataPointer];
@@ -1278,7 +1294,7 @@ unsafe fn read_array_storage(
 
 /// Fill native storage by numeric type, never by element width alone.
 unsafe fn fill_multiarray_from_bytes(
-    array: *mut Object,
+    array: *mut AnyObject,
     src: &[u8],
     dtype: DataType,
     array_code: i32,
@@ -1300,7 +1316,7 @@ unsafe fn fill_multiarray_from_bytes(
 }
 
 unsafe fn extract_multiarray_bytes(
-    array: *mut Object,
+    array: *mut AnyObject,
     descriptor: &OperandDescriptor,
 ) -> Result<Vec<u8>, GraphError> {
     let (kind, layout, data) = unsafe { multiarray_storage(array)? };
@@ -1342,10 +1358,10 @@ fn run_impl_zeroed_with_weights(
         let mut attempts = Vec::new();
 
         for (code, name) in targets {
-            let config: *mut Object = msg_send![class!(MLModelConfiguration), new];
+            let config: *mut AnyObject = msg_send![class!(MLModelConfiguration), new];
             let _config_guard = ReleaseOnDrop(config);
-            let () = msg_send![config, setComputeUnits: code];
-            let mut model: *mut Object = ptr::null_mut();
+            let () = msg_send![config, setComputeUnits: code as isize];
+            let mut model: *mut AnyObject = ptr::null_mut();
             let mut error = [0u8; 1024];
             let status = rustnn_coreml_load(
                 compiled_url,
@@ -1366,32 +1382,33 @@ fn run_impl_zeroed_with_weights(
             }
             // Owned (+1) by us for this attempt; released at end of iteration.
             let _model_guard = ReleaseOnDrop(model);
-            let model_description: *mut Object = msg_send![model, modelDescription];
-            let input_descs: *mut Object = msg_send![model_description, inputDescriptionsByName];
+            let model_description: *mut AnyObject = msg_send![model, modelDescription];
+            let input_descs: *mut AnyObject = msg_send![model_description, inputDescriptionsByName];
             let weights = weights_data.map(CoremlWeightStorage::Borrowed);
             let aliases = model_aliases(model, weights.as_ref())?;
 
-            let dict: *mut Object = msg_send![class!(NSMutableDictionary), dictionary];
+            let dict: *mut AnyObject = msg_send![class!(NSMutableDictionary), dictionary];
             let mut feature_err: Option<String> = None;
             for (name, descriptor) in inputs {
                 let physical = aliases.inputs.get(name).unwrap_or(name);
                 let key = nsstring_from_str(physical)?;
-                let desc_obj: *mut Object = msg_send![input_descs, objectForKey: key];
+                let desc_obj: *mut AnyObject = msg_send![input_descs, objectForKey: key];
                 let (shape, data_type_code) = if desc_obj.is_null() {
                     (
                         coerce_shape(&descriptor.shape),
                         map_dtype(descriptor.data_type),
                     )
                 } else {
-                    let constraint_obj: *mut Object = msg_send![desc_obj, multiArrayConstraint];
+                    let constraint_obj: *mut AnyObject = msg_send![desc_obj, multiArrayConstraint];
                     if constraint_obj.is_null() {
                         (
                             coerce_shape(&descriptor.shape),
                             map_dtype(descriptor.data_type),
                         )
                     } else {
-                        let shape_obj: *mut Object = msg_send![constraint_obj, shape];
-                        let ml_data_type: i64 = msg_send![constraint_obj, dataType];
+                        let shape_obj: *mut AnyObject = msg_send![constraint_obj, shape];
+                        let ml_data_type: isize = msg_send![constraint_obj, dataType];
+                        let ml_data_type = ml_data_type as i64;
                         (nsarray_to_i64_vec(shape_obj)?, ml_data_type as i32)
                     }
                 };
@@ -1407,9 +1424,9 @@ fn run_impl_zeroed_with_weights(
                     feature_err = Some(err.to_string());
                     break;
                 }
-                let feature_value: *mut Object =
+                let feature_value: *mut AnyObject =
                     msg_send![class!(MLFeatureValue), featureValueWithMultiArray: array];
-                let () = msg_send![dict, setObject: feature_value forKey: key];
+                let () = msg_send![dict, setObject: feature_value, forKey: key];
             }
 
             if let Some(reason) = feature_err {
@@ -1432,10 +1449,11 @@ fn run_impl_zeroed_with_weights(
                     }
                 };
 
-            let mut create_error: *mut Object = ptr::null_mut();
-            let provider_alloc: *mut Object = msg_send![class!(MLDictionaryFeatureProvider), alloc];
-            let provider: *mut Object =
-                msg_send![provider_alloc, initWithDictionary: dict error: &mut create_error];
+            let mut create_error: *mut AnyObject = ptr::null_mut();
+            let provider_alloc: *mut AnyObject =
+                msg_send![class!(MLDictionaryFeatureProvider), alloc];
+            let provider: *mut AnyObject =
+                msg_send![provider_alloc, initWithDictionary: dict, error: &mut create_error];
             if provider.is_null() {
                 attempts.push(CoremlRunAttempt {
                     compute_unit: name,
@@ -1450,7 +1468,7 @@ fn run_impl_zeroed_with_weights(
 
             let passthroughs = snapshot_provider_passthroughs(provider, &aliases, None)?;
 
-            let mut output_provider: *mut Object = ptr::null_mut();
+            let mut output_provider: *mut AnyObject = ptr::null_mut();
             let mut error = [0u8; 1024];
             let status = rustnn_coreml_predict(
                 model,
@@ -1540,10 +1558,10 @@ fn run_impl_with_inputs_with_weights(
         let mut attempts = Vec::new();
 
         for (code, name) in targets {
-            let config: *mut Object = msg_send![class!(MLModelConfiguration), new];
+            let config: *mut AnyObject = msg_send![class!(MLModelConfiguration), new];
             let _config_guard = ReleaseOnDrop(config);
-            let () = msg_send![config, setComputeUnits: code];
-            let mut model: *mut Object = ptr::null_mut();
+            let () = msg_send![config, setComputeUnits: code as isize];
+            let mut model: *mut AnyObject = ptr::null_mut();
             let mut error = [0u8; 1024];
             let status = rustnn_coreml_load(
                 compiled_url,
@@ -1566,12 +1584,12 @@ fn run_impl_with_inputs_with_weights(
             let _model_guard = ReleaseOnDrop(model);
 
             // Get model input descriptions to query expected data types
-            let model_description: *mut Object = msg_send![model, modelDescription];
-            let input_descs: *mut Object = msg_send![model_description, inputDescriptionsByName];
+            let model_description: *mut AnyObject = msg_send![model, modelDescription];
+            let input_descs: *mut AnyObject = msg_send![model_description, inputDescriptionsByName];
             let weights = weights_data.map(CoremlWeightStorage::Borrowed);
             let aliases = model_aliases(model, weights.as_ref())?;
 
-            let dict: *mut Object = msg_send![class!(NSMutableDictionary), dictionary];
+            let dict: *mut AnyObject = msg_send![class!(NSMutableDictionary), dictionary];
             let mut feature_err: Option<String> = None;
 
             // Create input features with actual data
@@ -1582,17 +1600,18 @@ fn run_impl_with_inputs_with_weights(
 
                 // Query model's expected data type for this input
                 // Following Chromium's approach: match the model's expected type to avoid conversion errors
-                let desc_obj: *mut Object = msg_send![input_descs, objectForKey: key];
+                let desc_obj: *mut AnyObject = msg_send![input_descs, objectForKey: key];
                 let data_type_code = if desc_obj.is_null() {
                     // No model info - default to canonical Float32.
                     NativeType::Float32.code()
                 } else {
-                    let constraint_obj: *mut Object = msg_send![desc_obj, multiArrayConstraint];
+                    let constraint_obj: *mut AnyObject = msg_send![desc_obj, multiArrayConstraint];
                     if constraint_obj.is_null() {
                         // No constraint - default to canonical Float32.
                         NativeType::Float32.code()
                     } else {
-                        let ml_data_type: i64 = msg_send![constraint_obj, dataType];
+                        let ml_data_type: isize = msg_send![constraint_obj, dataType];
+                        let ml_data_type = ml_data_type as i64;
                         ml_data_type as i32
                     }
                 };
@@ -1614,9 +1633,9 @@ fn run_impl_with_inputs_with_weights(
                     break;
                 }
 
-                let feature_value: *mut Object =
+                let feature_value: *mut AnyObject =
                     msg_send![class!(MLFeatureValue), featureValueWithMultiArray: array];
-                let () = msg_send![dict, setObject: feature_value forKey: key];
+                let () = msg_send![dict, setObject: feature_value, forKey: key];
             }
 
             if let Some(reason) = feature_err {
@@ -1639,10 +1658,11 @@ fn run_impl_with_inputs_with_weights(
                     }
                 };
 
-            let mut create_error: *mut Object = ptr::null_mut();
-            let provider_alloc: *mut Object = msg_send![class!(MLDictionaryFeatureProvider), alloc];
-            let provider: *mut Object =
-                msg_send![provider_alloc, initWithDictionary: dict error: &mut create_error];
+            let mut create_error: *mut AnyObject = ptr::null_mut();
+            let provider_alloc: *mut AnyObject =
+                msg_send![class!(MLDictionaryFeatureProvider), alloc];
+            let provider: *mut AnyObject =
+                msg_send![provider_alloc, initWithDictionary: dict, error: &mut create_error];
             if provider.is_null() {
                 attempts.push(CoremlRunAttempt {
                     compute_unit: name,
@@ -1658,7 +1678,7 @@ fn run_impl_with_inputs_with_weights(
             let passthroughs =
                 snapshot_provider_passthroughs(provider, &aliases, output_descriptors)?;
 
-            let mut output_provider: *mut Object = ptr::null_mut();
+            let mut output_provider: *mut AnyObject = ptr::null_mut();
             let mut error = [0u8; 1024];
             let status = rustnn_coreml_predict(
                 model,
@@ -1791,11 +1811,11 @@ struct UniqueMetadataMap<T>(
     #[serde_as(as = "serde_with::MapPreventDuplicates<_, _>")] HashMap<String, T>,
 );
 
-unsafe fn nsarray_to_strings(array: *mut Object) -> Vec<String> {
+unsafe fn nsarray_to_strings(array: *mut AnyObject) -> Vec<String> {
     let count: usize = msg_send![array, count];
     (0..count)
         .map(|index| {
-            let name: *mut Object = msg_send![array, objectAtIndex: index];
+            let name: *mut AnyObject = msg_send![array, objectAtIndex: index];
             unsafe { nsstring_to_string(name) }
         })
         .collect()
@@ -1838,16 +1858,20 @@ fn parse_feature_aliases(
     Ok(aliases)
 }
 
-unsafe fn model_output_aliases(model: *mut Object) -> Result<HashMap<String, String>, GraphError> {
+unsafe fn model_output_aliases(
+    model: *mut AnyObject,
+) -> Result<HashMap<String, String>, GraphError> {
     unsafe { model_feature_aliases(model, false) }
 }
 
-unsafe fn model_input_aliases(model: *mut Object) -> Result<HashMap<String, String>, GraphError> {
+unsafe fn model_input_aliases(
+    model: *mut AnyObject,
+) -> Result<HashMap<String, String>, GraphError> {
     unsafe { model_feature_aliases(model, true) }
 }
 
 unsafe fn model_aliases<'a>(
-    model: *mut Object,
+    model: *mut AnyObject,
     weights: Option<&CoremlWeightStorage<'a>>,
 ) -> Result<CoremlFeatureAliases<'a>, GraphError> {
     let inputs = unsafe { model_input_aliases(model)? };
@@ -1955,7 +1979,7 @@ fn parse_constant_copies<'a>(
 }
 
 unsafe fn model_constant_copies<'a>(
-    model: *mut Object,
+    model: *mut AnyObject,
     outputs: &HashMap<String, String>,
     input_copies: &HashMap<String, CoremlPassthrough>,
     weights: Option<&CoremlWeightStorage<'a>>,
@@ -1967,9 +1991,9 @@ unsafe fn model_constant_copies<'a>(
         else {
             return Ok(HashMap::new());
         };
-        let description: *mut Object = msg_send![model, modelDescription];
-        let output_features: *mut Object = msg_send![description, outputDescriptionsByName];
-        let keys: *mut Object = msg_send![output_features, allKeys];
+        let description: *mut AnyObject = msg_send![model, modelDescription];
+        let output_features: *mut AnyObject = msg_send![description, outputDescriptionsByName];
+        let keys: *mut AnyObject = msg_send![output_features, allKeys];
         parse_constant_copies(
             &json,
             outputs,
@@ -2014,22 +2038,22 @@ fn parse_passthroughs(
 }
 
 unsafe fn model_passthroughs(
-    model: *mut Object,
+    model: *mut AnyObject,
     inputs: &HashMap<String, String>,
     outputs: &HashMap<String, String>,
 ) -> Result<HashMap<String, CoremlPassthrough>, GraphError> {
     #[cfg(target_vendor = "apple")]
     {
-        let description: *mut Object = msg_send![model, modelDescription];
+        let description: *mut AnyObject = msg_send![model, modelDescription];
         let Some(json) =
             (unsafe { model_metadata_value(model, OUTPUT_PASSTHROUGHS_METADATA_KEY)? })
         else {
             return Ok(HashMap::new());
         };
-        let input_features: *mut Object = msg_send![description, inputDescriptionsByName];
-        let output_features: *mut Object = msg_send![description, outputDescriptionsByName];
-        let input_keys: *mut Object = msg_send![input_features, allKeys];
-        let output_keys: *mut Object = msg_send![output_features, allKeys];
+        let input_features: *mut AnyObject = msg_send![description, inputDescriptionsByName];
+        let output_features: *mut AnyObject = msg_send![description, outputDescriptionsByName];
+        let input_keys: *mut AnyObject = msg_send![input_features, allKeys];
+        let output_keys: *mut AnyObject = msg_send![output_features, allKeys];
         parse_passthroughs(
             &json,
             inputs,
@@ -2047,34 +2071,34 @@ unsafe fn model_passthroughs(
 
 #[cfg(target_vendor = "apple")]
 unsafe fn model_metadata_value(
-    model: *mut Object,
+    model: *mut AnyObject,
     key: &str,
 ) -> Result<Option<String>, GraphError> {
-    let description: *mut Object = msg_send![model, modelDescription];
+    let description: *mut AnyObject = msg_send![model, modelDescription];
     if description.is_null() {
         return Err(boundary_error("CoreML model has no description"));
     }
-    let metadata: *mut Object = msg_send![description, metadata];
+    let metadata: *mut AnyObject = msg_send![description, metadata];
     if metadata.is_null() {
         return Ok(None);
     }
     let creator_key = unsafe { MLModelCreatorDefinedKey };
-    let user_defined: *mut Object = msg_send![metadata, objectForKey: creator_key];
+    let user_defined: *mut AnyObject = msg_send![metadata, objectForKey: creator_key];
     if user_defined.is_null() {
         return Ok(None);
     }
     let key = unsafe { nsstring_from_str(key)? };
-    let value: *mut Object = msg_send![user_defined, objectForKey: key];
+    let value: *mut AnyObject = msg_send![user_defined, objectForKey: key];
     Ok((!value.is_null()).then(|| unsafe { nsstring_to_string(value) }))
 }
 
 unsafe fn model_feature_aliases(
-    model: *mut Object,
+    model: *mut AnyObject,
     input: bool,
 ) -> Result<HashMap<String, String>, GraphError> {
     #[cfg(target_vendor = "apple")]
     {
-        let description: *mut Object = msg_send![model, modelDescription];
+        let description: *mut AnyObject = msg_send![model, modelDescription];
         let Some(json) = (unsafe {
             model_metadata_value(
                 model,
@@ -2087,12 +2111,12 @@ unsafe fn model_feature_aliases(
         }) else {
             return Ok(HashMap::new());
         };
-        let features: *mut Object = if input {
+        let features: *mut AnyObject = if input {
             msg_send![description, inputDescriptionsByName]
         } else {
             msg_send![description, outputDescriptionsByName]
         };
-        let keys: *mut Object = msg_send![features, allKeys];
+        let keys: *mut AnyObject = msg_send![features, allKeys];
         let declared = unsafe { nsarray_to_strings(keys) };
         if input {
             parse_feature_aliases(&json, &declared, "input", false)
@@ -2108,14 +2132,14 @@ unsafe fn model_feature_aliases(
 }
 
 unsafe fn collect_outputs(
-    provider: *mut Object,
-    model: *mut Object,
+    provider: *mut AnyObject,
+    model: *mut AnyObject,
     bindings: &CoremlFeatureAliases,
     expected: Option<&HashMap<String, OperandDescriptor>>,
     passthroughs: &HashMap<String, CoremlOutput>,
 ) -> Result<Vec<CoremlOutput>, GraphError> {
-    let feature_names: *mut Object = msg_send![provider, featureNames];
-    let names_array: *mut Object = msg_send![feature_names, allObjects];
+    let feature_names: *mut AnyObject = msg_send![provider, featureNames];
+    let names_array: *mut AnyObject = msg_send![feature_names, allObjects];
     let aliases = &bindings.outputs;
     let mut advertised_names: Vec<_> = unsafe { nsarray_to_strings(names_array) }
         .into_iter()
@@ -2134,11 +2158,11 @@ unsafe fn collect_outputs(
     advertised_names.extend(passthroughs.keys().cloned());
 
     let lookup_error = |name: &str, detail: &str| {
-        let model_description: *mut Object = msg_send![model, modelDescription];
-        let descriptions: *mut Object = msg_send![model_description, outputDescriptionsByName];
-        let keys: *mut Object = msg_send![descriptions, allKeys];
+        let model_description: *mut AnyObject = msg_send![model, modelDescription];
+        let descriptions: *mut AnyObject = msg_send![model_description, outputDescriptionsByName];
+        let keys: *mut AnyObject = msg_send![descriptions, allKeys];
         let declared_names = unsafe { nsarray_to_strings(keys) };
-        let class_name: *mut Object = msg_send![provider, className];
+        let class_name: *mut AnyObject = msg_send![provider, className];
         let class_name = unsafe { nsstring_to_string(class_name) };
         GraphError::CoremlRuntimeFailed {
             reason: format!(
@@ -2153,20 +2177,22 @@ unsafe fn collect_outputs(
         }
         let physical = aliases.get(name).map_or(name, String::as_str);
         let name_obj = unsafe { nsstring_from_str(physical)? };
-        let value: *mut Object = msg_send![provider, featureValueForName: name_obj];
+        let value: *mut AnyObject = msg_send![provider, featureValueForName: name_obj];
         if value.is_null() {
             return Err(lookup_error(name, "direct lookup returned nil"));
         }
-        let array: *mut Object = msg_send![value, multiArrayValue];
+        let array: *mut AnyObject = msg_send![value, multiArrayValue];
         if array.is_null() {
-            let feature_type: i64 = msg_send![value, type];
+            let feature_type: isize = msg_send![value, type];
+            let feature_type = feature_type as i64;
             return Err(lookup_error(
                 name,
                 &format!("direct lookup returned feature type {feature_type}, not a MLMultiArray"),
             ));
         }
-        let data_type: i64 = msg_send![array, dataType];
-        let shape_nsarray: *mut Object = msg_send![array, shape];
+        let data_type: isize = msg_send![array, dataType];
+        let data_type = data_type as i64;
+        let shape_nsarray: *mut AnyObject = msg_send![array, shape];
         let shape = unsafe { nsarray_to_i64_vec(shape_nsarray)? };
 
         // Extract actual data from MLMultiArray
@@ -2185,7 +2211,7 @@ unsafe fn collect_outputs(
 /// or mutate native storage. The legacy f32 convenience API keeps its existing
 /// numeric conversion; typed dispatch uses the exact-byte snapshot above.
 unsafe fn snapshot_provider_passthroughs(
-    provider: *mut Object,
+    provider: *mut AnyObject,
     aliases: &CoremlFeatureAliases,
     expected: Option<&HashMap<String, OperandDescriptor>>,
 ) -> Result<HashMap<String, CoremlOutput>, GraphError> {
@@ -2238,28 +2264,29 @@ unsafe fn snapshot_provider_passthroughs(
         }
         let input = aliases.inputs.get(&proof.input).unwrap_or(&proof.input);
         let key = unsafe { nsstring_from_str(input)? };
-        let value: *mut Object = msg_send![provider, featureValueForName: key];
+        let value: *mut AnyObject = msg_send![provider, featureValueForName: key];
         if value.is_null() {
             return Err(boundary_error(format!(
                 "proven output `{output}` requires input `{}`",
                 proof.input
             )));
         }
-        let array: *mut Object = msg_send![value, multiArrayValue];
+        let array: *mut AnyObject = msg_send![value, multiArrayValue];
         if array.is_null() {
             return Err(boundary_error(format!(
                 "proven input `{}` is not a MLMultiArray",
                 proof.input
             )));
         }
-        let dtype: i64 = msg_send![array, dataType];
+        let dtype: isize = msg_send![array, dataType];
+        let dtype = dtype as i64;
         if dtype != i64::from(map_dtype(proof.descriptor.data_type)) {
             return Err(boundary_error(format!(
                 "proven input `{}` has unexpected native dtype {dtype}",
                 proof.input
             )));
         }
-        let array_shape: *mut Object = msg_send![array, shape];
+        let array_shape: *mut AnyObject = msg_send![array, shape];
         let mut shape = unsafe { nsarray_to_i64_vec(array_shape)? };
         if proof.descriptor.shape.is_empty() && shape == [1] {
             shape.clear();
@@ -2290,7 +2317,7 @@ unsafe fn snapshot_provider_passthroughs(
     Ok(result)
 }
 
-unsafe fn extract_mlmultiarray_data(array: *mut Object) -> Result<Vec<f32>, GraphError> {
+unsafe fn extract_mlmultiarray_data(array: *mut AnyObject) -> Result<Vec<f32>, GraphError> {
     let (kind, layout, data) = unsafe { multiarray_storage(array)? };
     let bytes = unsafe { read_array_storage(data, &layout, kind.element_size()) };
     let floats = from_native(&bytes, kind, DataType::Float32, layout.count)?;
@@ -2306,7 +2333,7 @@ unsafe fn extract_mlmultiarray_data(array: *mut Object) -> Result<Vec<f32>, Grap
 unsafe fn prepare_compiled_model(
     model_bytes: &[u8],
     cached_compiled: Option<&Path>,
-) -> Result<(*mut Object, PathBuf, Option<TempModelSource>), GraphError> {
+) -> Result<(*mut AnyObject, PathBuf, Option<TempModelSource>), GraphError> {
     unsafe { prepare_compiled_model_with_weights(model_bytes, None, cached_compiled) }
 }
 
@@ -2318,10 +2345,10 @@ pub(crate) unsafe fn prepare_compiled_model_with_weights(
     model_bytes: &[u8],
     weights_data: Option<&[u8]>,
     cached_compiled: Option<&Path>,
-) -> Result<(*mut Object, PathBuf, Option<TempModelSource>), GraphError> {
+) -> Result<(*mut AnyObject, PathBuf, Option<TempModelSource>), GraphError> {
     let temp_mlmodel = write_temp_model_with_weights(model_bytes, weights_data)?;
     let url = unsafe { nsurl_from_path(temp_mlmodel.path())? };
-    let mut compiled_url: *mut Object = ptr::null_mut();
+    let mut compiled_url: *mut AnyObject = ptr::null_mut();
     let mut error = [0u8; 1024];
     let status = unsafe {
         rustnn_coreml_compile(
@@ -2340,7 +2367,7 @@ pub(crate) unsafe fn prepare_compiled_model_with_weights(
     // that doesn't hand it back to the caller.
     let compiled_url_guard = ReleaseOnDrop(compiled_url);
 
-    let compiled_path_obj: *mut Object = msg_send![compiled_url, path];
+    let compiled_path_obj: *mut AnyObject = msg_send![compiled_url, path];
     let compiled_src_path = PathBuf::from(unsafe { nsstring_to_string(compiled_path_obj) });
 
     if let Some(path) = cached_compiled {
@@ -2359,7 +2386,7 @@ pub(crate) unsafe fn prepare_compiled_model_with_weights(
         let persisted_url = unsafe { nsurl_from_path(path)? };
         // `nsurl_from_path` returns an autoreleased URL; retain it so both
         // branches hand the caller an owned (+1) reference.
-        let _: *mut Object = msg_send![persisted_url, retain];
+        let _: *mut AnyObject = msg_send![persisted_url, retain];
         return Ok((persisted_url, path.to_path_buf(), Some(temp_mlmodel)));
     }
 
@@ -2379,7 +2406,7 @@ pub(crate) unsafe fn prepare_compiled_model_with_weights(
 unsafe fn prepare_exported_model(
     model_bytes: &[u8],
     weights_data: Option<&[u8]>,
-) -> Result<(*mut Object, PathBuf, Option<TempModelSource>), GraphError> {
+) -> Result<(*mut AnyObject, PathBuf, Option<TempModelSource>), GraphError> {
     let bundle = tempfile::Builder::new()
         .prefix("rustnn_coreml_")
         .suffix(".mlmodelc")
@@ -2394,7 +2421,7 @@ unsafe fn prepare_exported_model(
     })?;
     let url = unsafe { nsurl_from_path(bundle.path())? };
     // `nsurl_from_path` returns an autoreleased URL; hand the caller an owned (+1) one.
-    let _: *mut Object = msg_send![url, retain];
+    let _: *mut AnyObject = msg_send![url, retain];
     Ok((url, bundle.keep(), None))
 }
 
@@ -2403,7 +2430,7 @@ unsafe fn prepare_exported_model(
 unsafe fn prepare_exported_model(
     _model_bytes: &[u8],
     _weights_data: Option<&[u8]>,
-) -> Result<(*mut Object, PathBuf, Option<TempModelSource>), GraphError> {
+) -> Result<(*mut AnyObject, PathBuf, Option<TempModelSource>), GraphError> {
     Err(GraphError::CoremlRuntimeFailed {
         reason: "CoremlCompileRoute::RustExport requires the `coreml-export` Cargo feature"
             .to_string(),
@@ -2550,56 +2577,57 @@ fn map_dtype(data_type: DataType) -> i32 {
 
 /// Query the model's declared `MLMultiArrayDataType` code for the input named `key`.
 /// Returns `None` when the model exposes no multi-array constraint for that input.
-unsafe fn model_input_dtype_code(input_descs: *mut Object, key: *mut Object) -> Option<i32> {
+unsafe fn model_input_dtype_code(input_descs: *mut AnyObject, key: *mut AnyObject) -> Option<i32> {
     if input_descs.is_null() {
         return None;
     }
-    let desc_obj: *mut Object = msg_send![input_descs, objectForKey: key];
+    let desc_obj: *mut AnyObject = msg_send![input_descs, objectForKey: key];
     if desc_obj.is_null() {
         return None;
     }
-    let constraint_obj: *mut Object = msg_send![desc_obj, multiArrayConstraint];
+    let constraint_obj: *mut AnyObject = msg_send![desc_obj, multiArrayConstraint];
     if constraint_obj.is_null() {
         return None;
     }
-    let ml_data_type: i64 = msg_send![constraint_obj, dataType];
+    let ml_data_type: isize = msg_send![constraint_obj, dataType];
+    let ml_data_type = ml_data_type as i64;
     Some(ml_data_type as i32)
 }
 
-unsafe fn nsstring_from_str(value: &str) -> Result<*mut Object, GraphError> {
+unsafe fn nsstring_from_str(value: &str) -> Result<*mut AnyObject, GraphError> {
     let c_string = CString::new(value).map_err(|err| GraphError::CoremlRuntimeFailed {
         reason: format!("failed to build NSString: {err}"),
     })?;
-    let obj: *mut Object = msg_send![class!(NSString), stringWithUTF8String: c_string.as_ptr()];
+    let obj: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: c_string.as_ptr()];
     Ok(obj)
 }
 
-unsafe fn nsurl_from_path(path: &Path) -> Result<*mut Object, GraphError> {
+unsafe fn nsurl_from_path(path: &Path) -> Result<*mut AnyObject, GraphError> {
     let path_str = path
         .to_str()
         .ok_or_else(|| GraphError::CoremlRuntimeFailed {
             reason: format!("invalid path for CoreML model: {}", path.display()),
         })?;
     let ns_path = unsafe { nsstring_from_str(path_str)? };
-    let url: *mut Object = msg_send![class!(NSURL), fileURLWithPath: ns_path];
+    let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: ns_path];
     Ok(url)
 }
 
-unsafe fn create_multi_array(shape: &[i64], data_type: i32) -> Result<*mut Object, GraphError> {
+unsafe fn create_multi_array(shape: &[i64], data_type: i32) -> Result<*mut AnyObject, GraphError> {
     NativeType::from_code(i64::from(data_type))?;
-    let numbers: Vec<*mut Object> = shape
+    let numbers: Vec<*mut AnyObject> = shape
         .iter()
         .map(|dim| {
-            let number: *mut Object = msg_send![class!(NSNumber), numberWithLongLong: *dim];
+            let number: *mut AnyObject = msg_send![class!(NSNumber), numberWithLongLong: *dim];
             number
         })
         .collect();
-    let nsarray: *mut Object =
-        msg_send![class!(NSArray), arrayWithObjects: numbers.as_ptr() count: numbers.len()];
-    let mut error: *mut Object = ptr::null_mut();
-    let alloc: *mut Object = msg_send![class!(MLMultiArray), alloc];
-    let array: *mut Object =
-        msg_send![alloc, initWithShape: nsarray dataType: data_type error: &mut error];
+    let nsarray: *mut AnyObject =
+        msg_send![class!(NSArray), arrayWithObjects: numbers.as_ptr(), count: numbers.len()];
+    let mut error: *mut AnyObject = ptr::null_mut();
+    let alloc: *mut AnyObject = msg_send![class!(MLMultiArray), alloc];
+    let array: *mut AnyObject =
+        msg_send![alloc, initWithShape: nsarray, dataType: data_type as isize, error: &mut error];
     if array.is_null() {
         return Err(GraphError::CoremlRuntimeFailed {
             reason: unsafe { ns_error_to_string(error, "MLMultiArray init failed") },
@@ -2607,11 +2635,11 @@ unsafe fn create_multi_array(shape: &[i64], data_type: i32) -> Result<*mut Objec
     }
     // Hand callers a pool-backed reference; MLFeatureValue retains the array
     // for as long as the feature dictionary needs it.
-    let array: *mut Object = msg_send![array, autorelease];
+    let array: *mut AnyObject = msg_send![array, autorelease];
     Ok(array)
 }
 
-unsafe fn fill_zero(array: *mut Object) -> Result<(), GraphError> {
+unsafe fn fill_zero(array: *mut AnyObject) -> Result<(), GraphError> {
     let (kind, layout, data) = unsafe { multiarray_storage(array)? };
     if layout.count == 0 {
         return Ok(());
@@ -2631,7 +2659,7 @@ unsafe fn fill_zero(array: *mut Object) -> Result<(), GraphError> {
 /// The convenience API accepts/returns f32 values, so large integer values may
 /// lose precision by design. Use typed MLTensor dispatch for exact integer I/O.
 unsafe fn fill_data_with_type_conversion(
-    array: *mut Object,
+    array: *mut AnyObject,
     data: &[f32],
     _shape: &[i64],
     data_type_code: i32,
@@ -2646,18 +2674,18 @@ unsafe fn fill_data_with_type_conversion(
     }
 }
 
-unsafe fn nsarray_to_i64_vec(array: *mut Object) -> Result<Vec<i64>, GraphError> {
+unsafe fn nsarray_to_i64_vec(array: *mut AnyObject) -> Result<Vec<i64>, GraphError> {
     let count: usize = msg_send![array, count];
     let mut result = Vec::with_capacity(count);
     for idx in 0..count {
-        let obj: *mut Object = msg_send![array, objectAtIndex: idx];
+        let obj: *mut AnyObject = msg_send![array, objectAtIndex: idx];
         let value: i64 = msg_send![obj, longLongValue];
         result.push(value);
     }
     Ok(result)
 }
 
-unsafe fn nsstring_to_string(obj: *mut Object) -> String {
+unsafe fn nsstring_to_string(obj: *mut AnyObject) -> String {
     let c_str: *const c_char = msg_send![obj, UTF8String];
     if c_str.is_null() {
         return String::new();
@@ -2665,11 +2693,11 @@ unsafe fn nsstring_to_string(obj: *mut Object) -> String {
     unsafe { CStr::from_ptr(c_str).to_string_lossy().into_owned() }
 }
 
-unsafe fn ns_error_to_string(error: *mut Object, default: &str) -> String {
+unsafe fn ns_error_to_string(error: *mut AnyObject, default: &str) -> String {
     if error.is_null() {
         return default.to_string();
     }
-    let desc: *mut Object = msg_send![error, localizedDescription];
+    let desc: *mut AnyObject = msg_send![error, localizedDescription];
     if desc.is_null() {
         return default.to_string();
     }
@@ -2698,33 +2726,33 @@ fn copy_dir_recursively(src: &Path, dst: &Path) -> std::io::Result<()> {
 mod dtype_storage_tests {
     use super::*;
 
-    unsafe fn strided_array(data: &mut [u8], dtype: NativeType) -> *mut Object {
-        let shape: Vec<*mut Object> = [2i64, 3]
+    unsafe fn strided_array(data: &mut [u8], dtype: NativeType) -> *mut AnyObject {
+        let shape: Vec<*mut AnyObject> = [2i64, 3]
             .iter()
             .map(|&value| {
-                let number: *mut Object = msg_send![class!(NSNumber), numberWithLongLong: value];
+                let number: *mut AnyObject = msg_send![class!(NSNumber), numberWithLongLong: value];
                 number
             })
             .collect();
-        let strides: Vec<*mut Object> = [8i64, 2]
+        let strides: Vec<*mut AnyObject> = [8i64, 2]
             .iter()
             .map(|&value| {
-                let number: *mut Object = msg_send![class!(NSNumber), numberWithLongLong: value];
+                let number: *mut AnyObject = msg_send![class!(NSNumber), numberWithLongLong: value];
                 number
             })
             .collect();
-        let shape: *mut Object =
-            msg_send![class!(NSArray), arrayWithObjects: shape.as_ptr() count: shape.len()];
-        let strides: *mut Object =
-            msg_send![class!(NSArray), arrayWithObjects: strides.as_ptr() count: strides.len()];
-        let alloc: *mut Object = msg_send![class!(MLMultiArray), alloc];
-        let mut error: *mut Object = ptr::null_mut();
-        let array: *mut Object = msg_send![alloc,
-            initWithDataPointer: data.as_mut_ptr()
-            shape: shape
-            dataType: dtype.code()
-            strides: strides
-            deallocator: ptr::null_mut::<Object>()
+        let shape: *mut AnyObject =
+            msg_send![class!(NSArray), arrayWithObjects: shape.as_ptr(), count: shape.len()];
+        let strides: *mut AnyObject =
+            msg_send![class!(NSArray), arrayWithObjects: strides.as_ptr(), count: strides.len()];
+        let alloc: *mut AnyObject = msg_send![class!(MLMultiArray), alloc];
+        let mut error: *mut AnyObject = ptr::null_mut();
+        let array: *mut AnyObject = msg_send![alloc,
+            initWithDataPointer: data.as_mut_ptr().cast::<c_void>(),
+            shape: shape,
+            dataType: dtype.code() as isize,
+            strides: strides,
+            deallocator: ptr::null_mut::<AnyObject>(),
             error: &mut error];
         assert!(!array.is_null(), "{}", unsafe {
             ns_error_to_string(error, "strided allocation failed")
@@ -2734,7 +2762,7 @@ mod dtype_storage_tests {
 
     #[test]
     fn coreml_dtypes_native_strides_conversion_and_zero_preserve_padding() {
-        autoreleasepool(|| unsafe {
+        autoreleasepool(|_| unsafe {
             let values = [-2f32, -1., 0., 1., 31., 123.];
             for kind in [
                 NativeType::Float16,
@@ -2772,7 +2800,7 @@ mod dtype_storage_tests {
 
     #[test]
     fn coreml_dtypes_native_exact_int32_and_rejected_lengths() {
-        autoreleasepool(|| unsafe {
+        autoreleasepool(|_| unsafe {
             let array = create_multi_array(&[2], NativeType::Int32.code()).unwrap();
             let values = [16_777_217i32, i32::MIN + 1];
             fill_multiarray_from_bytes(
@@ -2892,7 +2920,7 @@ mod checked_attempt_tests {
         use crate::converters::{CoremlMlProgramConverter, GraphConverter};
         use crate::graph::{ConstantData, GraphInfo, Operand, OperandKind};
         for in_memory in [false, true] {
-            let weak_owner = autoreleasepool(|| {
+            let weak_owner = autoreleasepool(|_| {
                 let expected = [1u32, 0x8000_0000, 0x3f80_0001, 0x7fc1_2345]
                     .repeat(327_680)
                     .into_iter()
