@@ -5,7 +5,11 @@ use wasm_bindgen::prelude::*;
 #[cfg(web_sys_unstable_apis)]
 #[wasm_bindgen]
 extern "C" {
-    # [wasm_bindgen (extends = :: js_sys :: Object , js_name = MLGraphBuilder , typescript_type = "MLGraphBuilder")]
+    #[wasm_bindgen(
+        extends = "::js_sys::Object",
+        js_name = "MLGraphBuilder",
+        typescript_type = "MLGraphBuilder"
+    )]
     #[derive(Debug, Clone, PartialEq, Eq)]
     #[doc = "The `MlGraphBuilder` class."]
     #[doc = ""]
@@ -30,7 +34,7 @@ extern "C" {
     pub fn new(context: &MlContext) -> Result<MlGraphBuilder, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = abs)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `abs()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/abs)"]
@@ -42,7 +46,7 @@ extern "C" {
     pub fn abs(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = abs)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "abs")]
     #[doc = "The `abs()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/abs)"]
@@ -58,7 +62,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = add)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `add()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/add)"]
@@ -70,7 +74,7 @@ extern "C" {
     pub fn add(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = add)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "add")]
     #[doc = "The `add()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/add)"]
@@ -87,7 +91,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = argMax)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "argMax")]
     #[doc = "The `argMax()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/argMax)"]
@@ -96,10 +100,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn arg_max(this: &MlGraphBuilder, input: &MlOperand, axis: u32) -> Result<MlOperand, JsValue>;
+    pub fn arg_max(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+        axis: u32,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlArgMinMaxOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = argMax)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "argMax")]
     #[doc = "The `argMax()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/argMax)"]
@@ -116,7 +124,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = argMin)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "argMin")]
     #[doc = "The `argMin()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/argMin)"]
@@ -125,10 +133,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn arg_min(this: &MlGraphBuilder, input: &MlOperand, axis: u32) -> Result<MlOperand, JsValue>;
+    pub fn arg_min(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+        axis: u32,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlArgMinMaxOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = argMin)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "argMin")]
     #[doc = "The `argMin()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/argMin)"]
@@ -145,7 +157,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = averagePool2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "averagePool2d")]
     #[doc = "The `averagePool2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/averagePool2d)"]
@@ -157,7 +169,7 @@ extern "C" {
     pub fn average_pool2d(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlPool2dOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = averagePool2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "averagePool2d")]
     #[doc = "The `averagePool2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/averagePool2d)"]
@@ -173,7 +185,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = batchNormalization)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "batchNormalization"
+    )]
     #[doc = "The `batchNormalization()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/batchNormalization)"]
@@ -190,7 +207,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlBatchNormalizationOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = batchNormalization)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "batchNormalization"
+    )]
     #[doc = "The `batchNormalization()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/batchNormalization)"]
@@ -208,7 +230,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlGraph", feature = "MlOperand",))]
-    # [wasm_bindgen (method , structural , js_class = "MLGraphBuilder" , js_name = build)]
+    #[wasm_bindgen(method, js_class = "MLGraphBuilder")]
     #[doc = "The `build()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/build)"]
@@ -223,7 +245,7 @@ extern "C" {
     ) -> ::js_sys::Promise<MlGraph>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperandDataType",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = cast)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `cast()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/cast)"]
@@ -243,7 +265,7 @@ extern "C" {
         feature = "MlOperandDataType",
         feature = "MlOperatorOptions",
     ))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = cast)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "cast")]
     #[doc = "The `cast()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/cast)"]
@@ -260,7 +282,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = ceil)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `ceil()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/ceil)"]
@@ -272,7 +294,7 @@ extern "C" {
     pub fn ceil(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = ceil)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "ceil")]
     #[doc = "The `ceil()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/ceil)"]
@@ -288,7 +310,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = clamp)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `clamp()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/clamp)"]
@@ -300,7 +322,7 @@ extern "C" {
     pub fn clamp(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlClampOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = clamp)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "clamp")]
     #[doc = "The `clamp()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/clamp)"]
@@ -316,7 +338,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = concat)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `concat()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/concat)"]
@@ -325,10 +347,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn concat(this: &MlGraphBuilder, inputs: &[MlOperand], axis: u32) -> Result<MlOperand, JsValue>;
+    pub fn concat(
+        this: &MlGraphBuilder,
+        inputs: &[MlOperand],
+        axis: u32,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = concat)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "concat")]
     #[doc = "The `concat()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/concat)"]
@@ -345,7 +371,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperandDescriptor",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = constant)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "constant")]
     #[doc = "The `constant()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/constant)"]
@@ -361,7 +387,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperandDescriptor",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = constant)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "constant")]
     #[doc = "The `constant()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/constant)"]
@@ -377,7 +403,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperandDescriptor",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = constant)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "constant")]
     #[doc = "The `constant()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/constant)"]
@@ -393,7 +419,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperandDataType",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = constant)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "constant")]
     #[doc = "The `constant()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/constant)"]
@@ -409,7 +435,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperandDataType",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = constant)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "constant")]
     #[doc = "The `constant()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/constant)"]
@@ -425,7 +451,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlTensor",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = constant)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "constant")]
     #[doc = "The `constant()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/constant)"]
@@ -434,10 +460,13 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn constant_with_tensor(this: &MlGraphBuilder, tensor: &MlTensor) -> Result<MlOperand, JsValue>;
+    pub fn constant_with_tensor(
+        this: &MlGraphBuilder,
+        tensor: &MlTensor,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = conv2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `conv2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/conv2d)"]
@@ -446,10 +475,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn conv2d(this: &MlGraphBuilder, input: &MlOperand, filter: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn conv2d(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+        filter: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlConv2dOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = conv2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "conv2d")]
     #[doc = "The `conv2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/conv2d)"]
@@ -466,7 +499,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = convTranspose2d)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "convTranspose2d"
+    )]
     #[doc = "The `convTranspose2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/convTranspose2d)"]
@@ -482,7 +520,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlConvTranspose2dOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = convTranspose2d)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "convTranspose2d"
+    )]
     #[doc = "The `convTranspose2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/convTranspose2d)"]
@@ -499,7 +542,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = cos)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `cos()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/cos)"]
@@ -511,7 +554,7 @@ extern "C" {
     pub fn cos(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = cos)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "cos")]
     #[doc = "The `cos()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/cos)"]
@@ -527,7 +570,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = cumulativeSum)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "cumulativeSum")]
     #[doc = "The `cumulativeSum()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/cumulativeSum)"]
@@ -536,10 +579,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn cumulative_sum(this: &MlGraphBuilder, input: &MlOperand, axis: u32) -> Result<MlOperand, JsValue>;
+    pub fn cumulative_sum(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+        axis: u32,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlCumulativeSumOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = cumulativeSum)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "cumulativeSum")]
     #[doc = "The `cumulativeSum()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/cumulativeSum)"]
@@ -556,7 +603,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = dequantizeLinear)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "dequantizeLinear"
+    )]
     #[doc = "The `dequantizeLinear()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/dequantizeLinear)"]
@@ -573,7 +625,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = dequantizeLinear)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "dequantizeLinear"
+    )]
     #[doc = "The `dequantizeLinear()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/dequantizeLinear)"]
@@ -591,7 +648,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = div)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `div()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/div)"]
@@ -603,7 +660,7 @@ extern "C" {
     pub fn div(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = div)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "div")]
     #[doc = "The `div()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/div)"]
@@ -620,7 +677,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = elu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `elu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/elu)"]
@@ -632,7 +689,7 @@ extern "C" {
     pub fn elu(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlEluOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = elu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "elu")]
     #[doc = "The `elu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/elu)"]
@@ -648,7 +705,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = equal)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `equal()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/equal)"]
@@ -657,10 +714,11 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn equal(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn equal(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand)
+        -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = equal)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "equal")]
     #[doc = "The `equal()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/equal)"]
@@ -677,7 +735,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = erf)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `erf()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/erf)"]
@@ -689,7 +747,7 @@ extern "C" {
     pub fn erf(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = erf)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "erf")]
     #[doc = "The `erf()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/erf)"]
@@ -705,7 +763,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = exp)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `exp()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/exp)"]
@@ -717,7 +775,7 @@ extern "C" {
     pub fn exp(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = exp)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "exp")]
     #[doc = "The `exp()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/exp)"]
@@ -733,7 +791,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = expand)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `expand()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/expand)"]
@@ -749,7 +807,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = expand)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "expand")]
     #[doc = "The `expand()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/expand)"]
@@ -766,7 +824,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = floor)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `floor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/floor)"]
@@ -778,7 +836,7 @@ extern "C" {
     pub fn floor(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = floor)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "floor")]
     #[doc = "The `floor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/floor)"]
@@ -794,7 +852,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gather)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `gather()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gather)"]
@@ -803,10 +861,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn gather(this: &MlGraphBuilder, input: &MlOperand, indices: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn gather(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+        indices: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlGatherOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gather)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gather")]
     #[doc = "The `gather()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gather)"]
@@ -823,7 +885,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gatherElements)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gatherElements")]
     #[doc = "The `gatherElements()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gatherElements)"]
@@ -839,7 +901,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlGatherOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gatherElements)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gatherElements")]
     #[doc = "The `gatherElements()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gatherElements)"]
@@ -856,7 +918,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gatherND)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gatherND")]
     #[doc = "The `gatherND()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gatherND)"]
@@ -865,10 +927,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn gather_nd(this: &MlGraphBuilder, input: &MlOperand, indices: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn gather_nd(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+        indices: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gatherND)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gatherND")]
     #[doc = "The `gatherND()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gatherND)"]
@@ -885,7 +951,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gelu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `gelu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gelu)"]
@@ -897,7 +963,7 @@ extern "C" {
     pub fn gelu(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gelu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gelu")]
     #[doc = "The `gelu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gelu)"]
@@ -913,7 +979,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gemm)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `gemm()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gemm)"]
@@ -925,7 +991,7 @@ extern "C" {
     pub fn gemm(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlGemmOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gemm)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gemm")]
     #[doc = "The `gemm()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gemm)"]
@@ -942,7 +1008,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = greater)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `greater()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/greater)"]
@@ -951,10 +1017,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn greater(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn greater(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = greater)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "greater")]
     #[doc = "The `greater()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/greater)"]
@@ -971,7 +1041,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = greaterOrEqual)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "greaterOrEqual")]
     #[doc = "The `greaterOrEqual()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/greaterOrEqual)"]
@@ -980,10 +1050,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn greater_or_equal(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn greater_or_equal(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = greaterOrEqual)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "greaterOrEqual")]
     #[doc = "The `greaterOrEqual()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/greaterOrEqual)"]
@@ -1000,7 +1074,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gru)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `gru()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gru)"]
@@ -1019,7 +1093,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlGruOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gru)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gru")]
     #[doc = "The `gru()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gru)"]
@@ -1039,7 +1113,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gruCell)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gruCell")]
     #[doc = "The `gruCell()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gruCell)"]
@@ -1058,7 +1132,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlGruCellOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = gruCell)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "gruCell")]
     #[doc = "The `gruCell()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/gruCell)"]
@@ -1078,7 +1152,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = hardSigmoid)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "hardSigmoid")]
     #[doc = "The `hardSigmoid()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/hardSigmoid)"]
@@ -1090,7 +1164,7 @@ extern "C" {
     pub fn hard_sigmoid(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlHardSigmoidOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = hardSigmoid)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "hardSigmoid")]
     #[doc = "The `hardSigmoid()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/hardSigmoid)"]
@@ -1106,7 +1180,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = hardSwish)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "hardSwish")]
     #[doc = "The `hardSwish()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/hardSwish)"]
@@ -1118,7 +1192,7 @@ extern "C" {
     pub fn hard_swish(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = hardSwish)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "hardSwish")]
     #[doc = "The `hardSwish()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/hardSwish)"]
@@ -1134,7 +1208,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = identity)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `identity()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/identity)"]
@@ -1146,7 +1220,7 @@ extern "C" {
     pub fn identity(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = identity)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "identity")]
     #[doc = "The `identity()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/identity)"]
@@ -1162,7 +1236,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperandDescriptor",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = input)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `input()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/input)"]
@@ -1171,10 +1245,19 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn input(this: &MlGraphBuilder, name: &str, descriptor: &MlOperandDescriptor) -> Result<MlOperand, JsValue>;
+    pub fn input(
+        this: &MlGraphBuilder,
+        name: &str,
+        descriptor: &MlOperandDescriptor,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = instanceNormalization)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "instanceNormalization"
+    )]
     #[doc = "The `instanceNormalization()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/instanceNormalization)"]
@@ -1183,10 +1266,18 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn instance_normalization(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn instance_normalization(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlInstanceNormalizationOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = instanceNormalization)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "instanceNormalization"
+    )]
     #[doc = "The `instanceNormalization()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/instanceNormalization)"]
@@ -1202,7 +1293,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = isInfinite)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "isInfinite")]
     #[doc = "The `isInfinite()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/isInfinite)"]
@@ -1214,7 +1305,7 @@ extern "C" {
     pub fn is_infinite(this: &MlGraphBuilder, a: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = isInfinite)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "isInfinite")]
     #[doc = "The `isInfinite()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/isInfinite)"]
@@ -1230,7 +1321,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = isNaN)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "isNaN")]
     #[doc = "The `isNaN()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/isNaN)"]
@@ -1242,7 +1333,7 @@ extern "C" {
     pub fn is_na_n(this: &MlGraphBuilder, a: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = isNaN)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "isNaN")]
     #[doc = "The `isNaN()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/isNaN)"]
@@ -1258,7 +1349,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = l2Pool2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "l2Pool2d")]
     #[doc = "The `l2Pool2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/l2Pool2d)"]
@@ -1270,7 +1361,7 @@ extern "C" {
     pub fn l2_pool2d(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlPool2dOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = l2Pool2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "l2Pool2d")]
     #[doc = "The `l2Pool2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/l2Pool2d)"]
@@ -1286,7 +1377,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = layerNormalization)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "layerNormalization"
+    )]
     #[doc = "The `layerNormalization()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/layerNormalization)"]
@@ -1295,10 +1391,18 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn layer_normalization(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn layer_normalization(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlLayerNormalizationOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = layerNormalization)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "layerNormalization"
+    )]
     #[doc = "The `layerNormalization()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/layerNormalization)"]
@@ -1314,7 +1418,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = leakyRelu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "leakyRelu")]
     #[doc = "The `leakyRelu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/leakyRelu)"]
@@ -1326,7 +1430,7 @@ extern "C" {
     pub fn leaky_relu(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlLeakyReluOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = leakyRelu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "leakyRelu")]
     #[doc = "The `leakyRelu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/leakyRelu)"]
@@ -1342,7 +1446,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = lesser)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `lesser()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/lesser)"]
@@ -1351,10 +1455,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn lesser(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn lesser(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = lesser)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "lesser")]
     #[doc = "The `lesser()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/lesser)"]
@@ -1371,7 +1479,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = lesserOrEqual)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "lesserOrEqual")]
     #[doc = "The `lesserOrEqual()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/lesserOrEqual)"]
@@ -1380,10 +1488,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn lesser_or_equal(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn lesser_or_equal(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = lesserOrEqual)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "lesserOrEqual")]
     #[doc = "The `lesserOrEqual()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/lesserOrEqual)"]
@@ -1400,7 +1512,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = linear)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `linear()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/linear)"]
@@ -1412,7 +1524,7 @@ extern "C" {
     pub fn linear(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlLinearOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = linear)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "linear")]
     #[doc = "The `linear()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/linear)"]
@@ -1428,7 +1540,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = log)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `log()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/log)"]
@@ -1440,7 +1552,7 @@ extern "C" {
     pub fn log(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = log)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "log")]
     #[doc = "The `log()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/log)"]
@@ -1456,7 +1568,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = logicalAnd)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "logicalAnd")]
     #[doc = "The `logicalAnd()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/logicalAnd)"]
@@ -1465,10 +1577,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn logical_and(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn logical_and(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = logicalAnd)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "logicalAnd")]
     #[doc = "The `logicalAnd()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/logicalAnd)"]
@@ -1485,7 +1601,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = logicalNot)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "logicalNot")]
     #[doc = "The `logicalNot()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/logicalNot)"]
@@ -1497,7 +1613,7 @@ extern "C" {
     pub fn logical_not(this: &MlGraphBuilder, a: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = logicalNot)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "logicalNot")]
     #[doc = "The `logicalNot()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/logicalNot)"]
@@ -1513,7 +1629,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = logicalOr)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "logicalOr")]
     #[doc = "The `logicalOr()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/logicalOr)"]
@@ -1522,10 +1638,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn logical_or(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn logical_or(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = logicalOr)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "logicalOr")]
     #[doc = "The `logicalOr()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/logicalOr)"]
@@ -1542,7 +1662,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = logicalXor)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "logicalXor")]
     #[doc = "The `logicalXor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/logicalXor)"]
@@ -1551,10 +1671,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn logical_xor(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn logical_xor(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = logicalXor)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "logicalXor")]
     #[doc = "The `logicalXor()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/logicalXor)"]
@@ -1571,7 +1695,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = lstm)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `lstm()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/lstm)"]
@@ -1590,7 +1714,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlLstmOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = lstm)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "lstm")]
     #[doc = "The `lstm()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/lstm)"]
@@ -1610,7 +1734,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = lstmCell)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "lstmCell")]
     #[doc = "The `lstmCell()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/lstmCell)"]
@@ -1630,7 +1754,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlLstmCellOptions", feature = "MlOperand",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = lstmCell)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "lstmCell")]
     #[doc = "The `lstmCell()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/lstmCell)"]
@@ -1651,7 +1775,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = matmul)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `matmul()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/matmul)"]
@@ -1660,10 +1784,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn matmul(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn matmul(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = matmul)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "matmul")]
     #[doc = "The `matmul()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/matmul)"]
@@ -1680,7 +1808,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = max)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `max()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/max)"]
@@ -1692,7 +1820,7 @@ extern "C" {
     pub fn max(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = max)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "max")]
     #[doc = "The `max()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/max)"]
@@ -1709,7 +1837,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = maxPool2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "maxPool2d")]
     #[doc = "The `maxPool2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/maxPool2d)"]
@@ -1721,7 +1849,7 @@ extern "C" {
     pub fn max_pool2d(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlPool2dOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = maxPool2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "maxPool2d")]
     #[doc = "The `maxPool2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/maxPool2d)"]
@@ -1737,7 +1865,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = min)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `min()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/min)"]
@@ -1749,7 +1877,7 @@ extern "C" {
     pub fn min(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = min)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "min")]
     #[doc = "The `min()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/min)"]
@@ -1766,7 +1894,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = mul)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `mul()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/mul)"]
@@ -1778,7 +1906,7 @@ extern "C" {
     pub fn mul(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = mul)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "mul")]
     #[doc = "The `mul()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/mul)"]
@@ -1795,7 +1923,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = neg)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `neg()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/neg)"]
@@ -1807,7 +1935,7 @@ extern "C" {
     pub fn neg(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = neg)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "neg")]
     #[doc = "The `neg()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/neg)"]
@@ -1823,7 +1951,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = notEqual)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "notEqual")]
     #[doc = "The `notEqual()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/notEqual)"]
@@ -1832,10 +1960,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn not_equal(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn not_equal(
+        this: &MlGraphBuilder,
+        a: &MlOperand,
+        b: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = notEqual)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "notEqual")]
     #[doc = "The `notEqual()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/notEqual)"]
@@ -1852,7 +1984,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = pad)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `pad()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/pad)"]
@@ -1869,7 +2001,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlPadOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = pad)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "pad")]
     #[doc = "The `pad()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/pad)"]
@@ -1887,7 +2019,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = pow)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `pow()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/pow)"]
@@ -1899,7 +2031,7 @@ extern "C" {
     pub fn pow(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = pow)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "pow")]
     #[doc = "The `pow()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/pow)"]
@@ -1916,7 +2048,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = prelu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `prelu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/prelu)"]
@@ -1925,10 +2057,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn prelu(this: &MlGraphBuilder, input: &MlOperand, slope: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn prelu(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+        slope: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = prelu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "prelu")]
     #[doc = "The `prelu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/prelu)"]
@@ -1945,7 +2081,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = quantizeLinear)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "quantizeLinear")]
     #[doc = "The `quantizeLinear()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/quantizeLinear)"]
@@ -1962,7 +2098,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = quantizeLinear)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "quantizeLinear")]
     #[doc = "The `quantizeLinear()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/quantizeLinear)"]
@@ -1980,7 +2116,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reciprocal)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `reciprocal()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reciprocal)"]
@@ -1992,7 +2128,7 @@ extern "C" {
     pub fn reciprocal(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reciprocal)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reciprocal")]
     #[doc = "The `reciprocal()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reciprocal)"]
@@ -2008,7 +2144,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceL1)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceL1")]
     #[doc = "The `reduceL1()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceL1)"]
@@ -2020,7 +2156,7 @@ extern "C" {
     pub fn reduce_l1(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceL1)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceL1")]
     #[doc = "The `reduceL1()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceL1)"]
@@ -2036,7 +2172,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceL2)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceL2")]
     #[doc = "The `reduceL2()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceL2)"]
@@ -2048,7 +2184,7 @@ extern "C" {
     pub fn reduce_l2(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceL2)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceL2")]
     #[doc = "The `reduceL2()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceL2)"]
@@ -2064,7 +2200,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceLogSum)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceLogSum")]
     #[doc = "The `reduceLogSum()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceLogSum)"]
@@ -2076,7 +2212,7 @@ extern "C" {
     pub fn reduce_log_sum(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceLogSum)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceLogSum")]
     #[doc = "The `reduceLogSum()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceLogSum)"]
@@ -2092,7 +2228,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceLogSumExp)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "reduceLogSumExp"
+    )]
     #[doc = "The `reduceLogSumExp()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceLogSumExp)"]
@@ -2101,10 +2242,18 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn reduce_log_sum_exp(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn reduce_log_sum_exp(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceLogSumExp)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "reduceLogSumExp"
+    )]
     #[doc = "The `reduceLogSumExp()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceLogSumExp)"]
@@ -2120,7 +2269,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceMax)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceMax")]
     #[doc = "The `reduceMax()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceMax)"]
@@ -2132,7 +2281,7 @@ extern "C" {
     pub fn reduce_max(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceMax)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceMax")]
     #[doc = "The `reduceMax()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceMax)"]
@@ -2148,7 +2297,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceMean)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceMean")]
     #[doc = "The `reduceMean()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceMean)"]
@@ -2160,7 +2309,7 @@ extern "C" {
     pub fn reduce_mean(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceMean)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceMean")]
     #[doc = "The `reduceMean()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceMean)"]
@@ -2176,7 +2325,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceMin)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceMin")]
     #[doc = "The `reduceMin()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceMin)"]
@@ -2188,7 +2337,7 @@ extern "C" {
     pub fn reduce_min(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceMin)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceMin")]
     #[doc = "The `reduceMin()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceMin)"]
@@ -2204,7 +2353,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceProduct)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceProduct")]
     #[doc = "The `reduceProduct()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceProduct)"]
@@ -2216,7 +2365,7 @@ extern "C" {
     pub fn reduce_product(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceProduct)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceProduct")]
     #[doc = "The `reduceProduct()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceProduct)"]
@@ -2232,7 +2381,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceSum)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceSum")]
     #[doc = "The `reduceSum()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceSum)"]
@@ -2244,7 +2393,7 @@ extern "C" {
     pub fn reduce_sum(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceSum)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reduceSum")]
     #[doc = "The `reduceSum()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceSum)"]
@@ -2260,7 +2409,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceSumSquare)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "reduceSumSquare"
+    )]
     #[doc = "The `reduceSumSquare()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceSumSquare)"]
@@ -2269,10 +2423,18 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn reduce_sum_square(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
+    pub fn reduce_sum_square(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReduceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reduceSumSquare)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "reduceSumSquare"
+    )]
     #[doc = "The `reduceSumSquare()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reduceSumSquare)"]
@@ -2288,7 +2450,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = relu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `relu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/relu)"]
@@ -2300,7 +2462,7 @@ extern "C" {
     pub fn relu(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = relu)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "relu")]
     #[doc = "The `relu()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/relu)"]
@@ -2316,7 +2478,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = resample2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `resample2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/resample2d)"]
@@ -2328,7 +2490,7 @@ extern "C" {
     pub fn resample2d(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlResample2dOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = resample2d)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "resample2d")]
     #[doc = "The `resample2d()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/resample2d)"]
@@ -2344,7 +2506,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reshape)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `reshape()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reshape)"]
@@ -2360,7 +2522,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reshape)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reshape")]
     #[doc = "The `reshape()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reshape)"]
@@ -2377,7 +2539,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reverse)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `reverse()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reverse)"]
@@ -2389,7 +2551,7 @@ extern "C" {
     pub fn reverse(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlReverseOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = reverse)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "reverse")]
     #[doc = "The `reverse()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/reverse)"]
@@ -2405,7 +2567,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = roundEven)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "roundEven")]
     #[doc = "The `roundEven()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/roundEven)"]
@@ -2417,7 +2579,7 @@ extern "C" {
     pub fn round_even(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = roundEven)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "roundEven")]
     #[doc = "The `roundEven()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/roundEven)"]
@@ -2433,7 +2595,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = scatterElements)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "scatterElements"
+    )]
     #[doc = "The `scatterElements()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/scatterElements)"]
@@ -2450,7 +2617,12 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlScatterOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = scatterElements)]
+    #[wasm_bindgen(
+        catch,
+        method,
+        js_class = "MLGraphBuilder",
+        js_name = "scatterElements"
+    )]
     #[doc = "The `scatterElements()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/scatterElements)"]
@@ -2468,7 +2640,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = scatterND)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "scatterND")]
     #[doc = "The `scatterND()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/scatterND)"]
@@ -2485,7 +2657,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = scatterND)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "scatterND")]
     #[doc = "The `scatterND()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/scatterND)"]
@@ -2503,7 +2675,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sigmoid)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `sigmoid()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sigmoid)"]
@@ -2515,7 +2687,7 @@ extern "C" {
     pub fn sigmoid(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sigmoid)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "sigmoid")]
     #[doc = "The `sigmoid()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sigmoid)"]
@@ -2531,7 +2703,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sign)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `sign()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sign)"]
@@ -2543,7 +2715,7 @@ extern "C" {
     pub fn sign(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sign)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "sign")]
     #[doc = "The `sign()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sign)"]
@@ -2559,7 +2731,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sin)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `sin()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sin)"]
@@ -2571,7 +2743,7 @@ extern "C" {
     pub fn sin(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sin)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "sin")]
     #[doc = "The `sin()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sin)"]
@@ -2587,7 +2759,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = slice)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `slice()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/slice)"]
@@ -2604,7 +2776,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlSliceOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = slice)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "slice")]
     #[doc = "The `slice()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/slice)"]
@@ -2622,7 +2794,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = softmax)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `softmax()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/softmax)"]
@@ -2631,10 +2803,14 @@ extern "C" {
     #[doc = ""]
     #[doc = "*This API is unstable and requires `--cfg=web_sys_unstable_apis` to be activated, as"]
     #[doc = "[described in the `wasm-bindgen` guide](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/unstable-apis.html)*"]
-    pub fn softmax(this: &MlGraphBuilder, input: &MlOperand, axis: u32) -> Result<MlOperand, JsValue>;
+    pub fn softmax(
+        this: &MlGraphBuilder,
+        input: &MlOperand,
+        axis: u32,
+    ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = softmax)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "softmax")]
     #[doc = "The `softmax()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/softmax)"]
@@ -2651,7 +2827,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = softplus)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `softplus()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/softplus)"]
@@ -2663,7 +2839,7 @@ extern "C" {
     pub fn softplus(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = softplus)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "softplus")]
     #[doc = "The `softplus()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/softplus)"]
@@ -2679,7 +2855,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = softsign)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `softsign()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/softsign)"]
@@ -2691,7 +2867,7 @@ extern "C" {
     pub fn softsign(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = softsign)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "softsign")]
     #[doc = "The `softsign()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/softsign)"]
@@ -2707,7 +2883,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = split)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "split")]
     #[doc = "The `split()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/split)"]
@@ -2723,7 +2899,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = split)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "split")]
     #[doc = "The `split()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/split)"]
@@ -2739,7 +2915,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlSplitOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = split)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "split")]
     #[doc = "The `split()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/split)"]
@@ -2756,7 +2932,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlSplitOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = split)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "split")]
     #[doc = "The `split()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/split)"]
@@ -2773,7 +2949,7 @@ extern "C" {
     ) -> Result<::js_sys::Array<MlOperand>, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sqrt)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `sqrt()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sqrt)"]
@@ -2785,7 +2961,7 @@ extern "C" {
     pub fn sqrt(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sqrt)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "sqrt")]
     #[doc = "The `sqrt()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sqrt)"]
@@ -2801,7 +2977,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sub)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `sub()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sub)"]
@@ -2813,7 +2989,7 @@ extern "C" {
     pub fn sub(this: &MlGraphBuilder, a: &MlOperand, b: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = sub)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "sub")]
     #[doc = "The `sub()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/sub)"]
@@ -2830,7 +3006,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = tan)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `tan()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/tan)"]
@@ -2842,7 +3018,7 @@ extern "C" {
     pub fn tan(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = tan)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "tan")]
     #[doc = "The `tan()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/tan)"]
@@ -2858,7 +3034,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = tanh)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `tanh()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/tanh)"]
@@ -2870,7 +3046,7 @@ extern "C" {
     pub fn tanh(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = tanh)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "tanh")]
     #[doc = "The `tanh()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/tanh)"]
@@ -2886,7 +3062,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = tile)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `tile()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/tile)"]
@@ -2902,7 +3078,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = tile)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "tile")]
     #[doc = "The `tile()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/tile)"]
@@ -2919,7 +3095,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = transpose)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `transpose()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/transpose)"]
@@ -2931,7 +3107,7 @@ extern "C" {
     pub fn transpose(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlTransposeOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = transpose)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "transpose")]
     #[doc = "The `transpose()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/transpose)"]
@@ -2947,7 +3123,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = triangular)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder")]
     #[doc = "The `triangular()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/triangular)"]
@@ -2959,7 +3135,7 @@ extern "C" {
     pub fn triangular(this: &MlGraphBuilder, input: &MlOperand) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlTriangularOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = triangular)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "triangular")]
     #[doc = "The `triangular()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/triangular)"]
@@ -2975,7 +3151,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(feature = "MlOperand")]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = where)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "where")]
     #[doc = "The `where()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/where)"]
@@ -2992,7 +3168,7 @@ extern "C" {
     ) -> Result<MlOperand, JsValue>;
     #[cfg(web_sys_unstable_apis)]
     #[cfg(all(feature = "MlOperand", feature = "MlOperatorOptions",))]
-    # [wasm_bindgen (catch , method , structural , js_class = "MLGraphBuilder" , js_name = where)]
+    #[wasm_bindgen(catch, method, js_class = "MLGraphBuilder", js_name = "where")]
     #[doc = "The `where()` method."]
     #[doc = ""]
     #[doc = "[MDN Documentation](https://developer.mozilla.org/en-US/docs/Web/API/MLGraphBuilder/where)"]

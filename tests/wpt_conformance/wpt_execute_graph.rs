@@ -23,8 +23,8 @@ use half::f16;
 use rustnn::error::GraphBuilderError;
 use rustnn::graph::{unpack_int4, unpack_uint4};
 use rustnn::mlcontext::{
-    MLContext, MLNamedOperands, MLNamedTensors, MLOperand, MLOperandDescriptor, MLTensor,
-    MLTensorDescriptor,
+    MLContext, MLContextOptions, MLNamedOperands, MLNamedTensors, MLOperand, MLOperandDescriptor,
+    MLPowerPreference, MLTensor, MLTensorDescriptor,
 };
 use rustnn::mlgraphbuilder::MLGraphBuilder;
 use rustnn::operator_enums::MLOperandDataType;
@@ -1625,7 +1625,10 @@ pub struct WptExecuteArtifacts {
 /// Browser tests use this to forward the graph to the WebNN converter.
 #[allow(dead_code)] // Used by the wasm browser WPT harness via #[path].
 pub fn compile_wpt_graph(graph: &WptGraph) -> Result<rustnn::GraphInfo, String> {
-    let mut builder = MLGraphBuilder::new_uncompiled();
+    // Match the native WPT harness policy for packed 4-bit quantization extensions.
+    let options =
+        MLContextOptions::new(MLPowerPreference::Default, false).with_rustnn_allow_int4_uint4(true);
+    let mut builder = MLGraphBuilder::new_uncompiled_with_options(&options);
     let mut operand_map: HashMap<String, MLOperand> = HashMap::new();
     let mut name_to_id: HashMap<String, u32> = HashMap::new();
     let mut operand_names: HashSet<String> = graph.inputs.keys().cloned().collect();

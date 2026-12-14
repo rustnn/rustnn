@@ -79,6 +79,7 @@ webnn-runtime = [
     "js-sys",
     "pollster",
     "wasm-bindgen-futures",
+    "GpuBuffer",
     "Ml",
     "MlArgMinMaxOptions",
     "MlBatchNormalizationOptions",
@@ -133,7 +134,8 @@ webnn-runtime = [
 pollster = ["dep:pollster"]
 
 MimeTypeArray = []
-GpuDevice = []
+GpuBuffer = ["web-sys/GpuBuffer"]
+GpuDevice = ["web-sys/GpuDevice"]
 Ml = []
 MlArgMinMaxOptions = []
 MlBatchNormalizationOptions = []
