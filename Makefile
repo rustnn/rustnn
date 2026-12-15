@@ -509,7 +509,7 @@ help:
 	@echo ""
 	@echo "WebNN Specification:"
 	@echo "  fetch-webnn-spec   - Refresh the WebNN Bikeshed source in target/webnn-index.bs"
-	@echo "  generate-operation-data-types - Generate Rust allowed data type rules from the cached spec"
+	@echo "  generate-operation-data-types - Generate Rust allowed data type and rank rules from the cached spec"
 	@echo ""
 	@echo "Code Coverage:"
 	@echo "  coverage           - Run tests with coverage (text output)"

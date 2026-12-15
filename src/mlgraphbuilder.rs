@@ -12,6 +12,8 @@
 //! return [`GraphBuilderError::AllowedDataTypes`]. The context's
 //! [`crate::mlcontextoptions::MLContextOptions::with_rustnn_bypass_allowed_data_types_checks`]
 //! setting skips these type checks with warnings, while preserving shape validation.
+//! Generated allowed rank rules also apply to inputs, option operands, and inferred
+//! outputs; violations return [`GraphBuilderError::AllowedRanks`] even with the type bypass.
 //!
 //! [`MLGraphBuilder::new`] binds the builder to an [`MLContext`] and [`MLGraphBuilder::build`]
 //! compiles for that context's backend. [`MLGraphBuilder::new_uncompiled`] records a graph
@@ -1450,6 +1452,7 @@ pub(crate) fn infer_operation_descriptors(
     for (_, id) in crate::operation_type_support::named_input_operands(operation) {
         get_operand(MLOperand { id: id as usize }, graph)?;
     }
+    crate::operation_type_support::check_allowed_ranks(operation, graph, &[])?;
     crate::operation_type_support::check_allowed_data_types_with_policy(
         operation,
         graph,
@@ -1457,6 +1460,7 @@ pub(crate) fn infer_operation_descriptors(
         allow_int4_uint4,
     )?;
     let descriptors = infer_descriptors_unchecked(operation, graph)?;
+    crate::operation_type_support::check_allowed_ranks(operation, graph, &descriptors)?;
     if !bypass_allowed_data_types_checks {
         crate::operation_type_support::check_output_data_types(
             operation,
@@ -3401,7 +3405,7 @@ mod test {
         use crate::error::{AllowedDataTypesError, GraphBuilderError};
         use crate::operator_enums::MLOperandDataType;
 
-        for shape in [vec![2], vec![]] {
+        for shape in [vec![2], vec![2, 2]] {
             let mut builder = MLGraphBuilder::new_uncompiled();
             let a = builder
                 .input(

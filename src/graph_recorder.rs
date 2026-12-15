@@ -326,11 +326,16 @@ mod tests {
                 None,
             )
             .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("hiddenState must be rank 2, got rank 0")
-        );
+        assert!(matches!(
+            error,
+            GraphBuilderError::AllowedRanks(crate::error::AllowedRanksError {
+                operand_name: crate::operation_data_types::OperandName::HiddenState,
+                min_rank: 2,
+                max_rank: Some(2),
+                used_rank: 0,
+                ..
+            })
+        ));
         assert_eq!(recorder.operands.len(), 4);
         assert!(recorder.operations.is_empty());
     }
@@ -404,7 +409,7 @@ mod tests {
         );
 
         let mut gru = GraphRecorder::new();
-        let ids = named_inputs(&mut gru, &[&[3, 2, 4], &[1], &[1]]);
+        let ids = named_inputs(&mut gru, &[&[3, 2, 4], &[1, 15, 4], &[1, 15, 5]]);
         let gru_options = MLGruOptions {
             return_sequence: true,
             ..Default::default()
@@ -434,7 +439,7 @@ mod tests {
         );
 
         let mut lstm = GraphRecorder::new();
-        let ids = named_inputs(&mut lstm, &[&[3, 2, 4], &[1], &[1]]);
+        let ids = named_inputs(&mut lstm, &[&[3, 2, 4], &[1, 20, 4], &[1, 20, 5]]);
         let lstm_options = MLLstmOptions {
             return_sequence: true,
             ..Default::default()
@@ -468,7 +473,10 @@ mod tests {
         );
 
         let mut lstm_cell = GraphRecorder::new();
-        let ids = named_inputs(&mut lstm_cell, &[&[2, 4], &[1], &[1], &[2, 5], &[2, 5]]);
+        let ids = named_inputs(
+            &mut lstm_cell,
+            &[&[2, 4], &[20, 4], &[20, 5], &[2, 5], &[2, 5]],
+        );
         let outputs = lstm_cell
             .record_operation(
                 Operation::LstmCell {

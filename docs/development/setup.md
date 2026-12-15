@@ -71,7 +71,7 @@ Use the Makefile targets; they set feature flags and environment variables consi
 | `validate-all-env` | Build and unit tests in one run |
 | `fetch-wpt` | Download the pinned WPT corpus into the cache (`WPT_DIR` overrides) |
 | `fetch-webnn-spec` | Refresh the live WebNN Bikeshed source in `target/webnn-index.bs` (requires `curl`) |
-| `generate-operation-data-types`, `check-operation-data-types` | Generate `src/generated/operation_data_types.rs` from the cached spec; check for drift. Requires Python 3 and rustfmt; downloads the spec if missing |
+| `generate-operation-data-types` | Generate allowed operand data types and ranks in `src/generated/operation_data_types.rs` from the cached spec. Use the script's `--check` flag to check for drift. Requires Python 3 and rustfmt; downloads the spec if missing |
 | `test-wpt` | WPT conformance on ONNX Runtime CPU |
 | `test-wpt-tolerance`, `test-wpt-tolerance-parity` | Backend-independent comparison regressions and direct upstream JavaScript-helper parity; the latter requires Node.js and a fetched WPT corpus and also runs after successful full ONNX/CoreML WPT targets |
 | `test-wpt-op OP=relu` | One operation; `WPT_BACKEND=onnx|trtx|litert|coreml` selects the backend |
@@ -99,7 +99,7 @@ cargo test --lib --features cann-runtime-mock
 
 ## Workflow for a change
 
-For specification data type metadata, run `make fetch-webnn-spec` followed by
+For specification data type and rank metadata, run `make fetch-webnn-spec` followed by
 `make generate-operation-data-types`, review the generated diff, and run
 `python3 -m unittest scripts/test_generate_operation_data_types.py`.
 See the [specification reference](https://github.com/rustnn/rustnn/blob/main/docs/reference/README.md)
