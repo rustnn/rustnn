@@ -372,6 +372,16 @@ fn recording_enforces_rank_bounds_even_with_type_bypass() {
         let cube = input("cube", vec![2, 2, 2]);
         assert!(builder.relu(scalar).is_ok());
         assert!(matches!(
+            builder.gather_nd(matrix, scalar),
+            Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
+                operation_name: OperationName::GatherND,
+                operand_name: OperandName::Indices,
+                min_rank: 1,
+                used_rank: 0,
+                ..
+            }))
+        ));
+        assert!(matches!(
             builder.softmax(scalar, 0),
             Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
                 operation_name: OperationName::Softmax,

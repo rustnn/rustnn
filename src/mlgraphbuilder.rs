@@ -368,24 +368,10 @@ fn gather_nd_shape(
     let input_op = get_operand(input, graph)?;
     let indices_op = get_operand(indices, graph)?;
     let indices_shape = &indices_op.descriptor.shape;
-    if indices_shape.is_empty() {
-        let shape = infer_shape_err(
-            "gatherND",
-            operation,
-            Err(GraphError::ShapeInferenceFailed {
-                reason: "GatherND indices must have rank >= 1".to_string(),
-            }),
-        )?;
-        return Ok(OperandDescriptor {
-            data_type: input_op.descriptor.data_type,
-            shape,
-            pending_permutation: vec![],
-        });
-    }
     let k = match indices_shape.last() {
         Some(Dimension::Static(v)) => *v as usize,
         Some(Dimension::Dynamic(d)) => d.max_size as usize,
-        None => unreachable!("indices_shape.empty already covered"),
+        None => unreachable!("generated rank validation rejects scalar indices"),
     };
     if k > input_op.descriptor.shape.len() {
         let shape = infer_shape_err(
@@ -1370,31 +1356,6 @@ fn lstm_cell_output_shapes(
     ])
 }
 
-fn gru_cell_shape(
-    _input: MLOperand,
-    hidden_state: MLOperand,
-    _hidden_size: u32,
-    operation: &Operation,
-    graph: &GraphInfo,
-) -> Result<OperandDescriptor> {
-    let hidden_state_desc = &graph.operands[hidden_state.id].descriptor;
-    if hidden_state_desc.shape.len() == 2 {
-        return Ok(hidden_state_desc.clone());
-    }
-
-    Err(Box::new(ShapeInferenceError::InferError {
-        op_name: "gruCell",
-        operation: operation.clone(),
-        source: GraphError::ShapeInferenceFailed {
-            reason: format!(
-                "gruCell hiddenState must be rank 2, got rank {}",
-                hidden_state_desc.shape.len()
-            ),
-        },
-    })
-    .into())
-}
-
 fn infer_descriptors_unchecked(
     operation: &Operation,
     graph: &GraphInfo,
@@ -1452,7 +1413,7 @@ pub(crate) fn infer_operation_descriptors(
     for (_, id) in crate::operation_type_support::named_input_operands(operation) {
         get_operand(MLOperand { id: id as usize }, graph)?;
     }
-    crate::operation_type_support::check_allowed_ranks(operation, graph, &[])?;
+    crate::operation_type_support::check_allowed_ranks(operation, graph, None)?;
     crate::operation_type_support::check_allowed_data_types_with_policy(
         operation,
         graph,
@@ -1460,7 +1421,7 @@ pub(crate) fn infer_operation_descriptors(
         allow_int4_uint4,
     )?;
     let descriptors = infer_descriptors_unchecked(operation, graph)?;
-    crate::operation_type_support::check_allowed_ranks(operation, graph, &descriptors)?;
+    crate::operation_type_support::check_allowed_ranks(operation, graph, Some(&descriptors))?;
     if !bypass_allowed_data_types_checks {
         crate::operation_type_support::check_output_data_types(
             operation,
@@ -1760,23 +1721,9 @@ fn shape_inference_single_output(
             options.as_ref(),
             graph,
         ),
-        // TODO: verify data type of non-input operands
-        Operation::GruCell {
-            input,
-            hidden_state,
-            hidden_size,
-            ..
-        } => gru_cell_shape(
-            MLOperand {
-                id: *input as usize,
-            },
-            MLOperand {
-                id: *hidden_state as usize,
-            },
-            *hidden_size,
-            operation,
-            graph,
-        ),
+        Operation::GruCell { hidden_state, .. } => {
+            Ok(graph.operands[*hidden_state as usize].descriptor.clone())
+        }
         Operation::HardSigmoid { input, .. }
         | Operation::HardSwish { input, .. }
         | Operation::InstanceNormalization { input, .. }

@@ -3,6 +3,8 @@
 //! Checks explicit type domains and actual `SameAs` relationships, independently
 //! of backend capabilities. Context options can bypass type checks with warnings.
 //! Rank checks run separately during graph recording and cannot be bypassed.
+//! Inputs are checked before shape inference; the second pass checks only inferred
+//! outputs against the same generated rules.
 
 use crate::error::AllowedDataTypesError;
 use crate::graph::{GraphInfo, OperandDescriptor};
@@ -13,11 +15,12 @@ use crate::operation_data_types::{
 use crate::operator_enums::MLOperandDataType;
 use crate::operators::Operation;
 
-/// Validate actual input ranks and prospective output ranks before graph mutation.
+/// Validate input ranks with `None`, or only prospective output ranks with `Some`.
+/// Input ranks remain available for output `SameAs` rules in the second pass.
 pub(crate) fn check_allowed_ranks(
     operation: &Operation,
     graph: &GraphInfo,
-    outputs: &[OperandDescriptor],
+    outputs: Option<&[OperandDescriptor]>,
 ) -> Result<(), crate::error::GraphBuilderError> {
     let Some(operation_name) = spec_operation_name(operation) else {
         return Ok(());
@@ -35,13 +38,15 @@ pub(crate) fn check_allowed_ranks(
                 })?;
         ranks.push((operand_name, operand.descriptor.shape.len()));
     }
+    let checked_start = if outputs.is_some() { ranks.len() } else { 0 };
     ranks.extend(
         outputs
+            .unwrap_or_default()
             .iter()
             .enumerate()
             .map(|(index, output)| (output_name(operation, index), output.shape.len())),
     );
-    for &(operand_name, used_rank) in &ranks {
+    for &(operand_name, used_rank) in &ranks[checked_start..] {
         let rule = OPERATION_DATA_TYPES
             .iter()
             .find(|rule| rule.operation == operation_name && rule.operand == operand_name)
@@ -697,9 +702,9 @@ mod rank_tests {
             options: None,
             outputs: vec![2],
         };
-        assert!(check_allowed_ranks(&operation, &graph(&[2, 2]), &[descriptor(2)]).is_ok());
+        assert!(check_allowed_ranks(&operation, &graph(&[2, 2]), Some(&[descriptor(2)])).is_ok());
         assert!(matches!(
-            check_allowed_ranks(&operation, &graph(&[2, 3]), &[descriptor(2)]),
+            check_allowed_ranks(&operation, &graph(&[2, 3]), Some(&[descriptor(2)])),
             Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
                 operand_name: OperandName::Output,
                 min_rank: 3,
@@ -709,7 +714,7 @@ mod rank_tests {
             }))
         ));
         assert!(matches!(
-            check_allowed_ranks(&operation, &graph(&[0, 0]), &[]),
+            check_allowed_ranks(&operation, &graph(&[0, 0]), None),
             Err(GraphBuilderError::AllowedRanks(_))
         ));
     }
@@ -722,9 +727,9 @@ mod rank_tests {
             outputs: vec![1],
         };
         // Prospective IDs can already be occupied when replaying an imported graph.
-        assert!(check_allowed_ranks(&operation, &graph(&[1, 3]), &[descriptor(1)]).is_ok());
+        assert!(check_allowed_ranks(&operation, &graph(&[1, 3]), Some(&[descriptor(1)])).is_ok());
         assert!(matches!(
-            check_allowed_ranks(&operation, &graph(&[1, 1]), &[descriptor(2)]),
+            check_allowed_ranks(&operation, &graph(&[1, 1]), Some(&[descriptor(2)])),
             Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
                 operand_name: OperandName::Output,
                 min_rank: 1,
@@ -740,7 +745,7 @@ mod rank_tests {
             outputs: vec![2],
         };
         assert!(matches!(
-            check_allowed_ranks(&operation, &graph(&[2, 2]), &[descriptor(1)]),
+            check_allowed_ranks(&operation, &graph(&[2, 2]), Some(&[descriptor(1)])),
             Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
                 operand_name: OperandName::Output,
                 min_rank: 2,
@@ -763,6 +768,6 @@ mod rank_tests {
             name: "batch".into(),
             max_size: 8,
         });
-        assert!(check_allowed_ranks(&operation, &graph, &[descriptor(1)]).is_ok());
+        assert!(check_allowed_ranks(&operation, &graph, Some(&[descriptor(1)])).is_ok());
     }
 }
