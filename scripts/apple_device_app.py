@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a rustnn example as a signed iOS or watchOS app and run it on a device.
+"""Package a rustnn example as a signed iOS, watchOS or tvOS app and run it on a device.
 
 The examples are command-line programs. On a device they need an application loop, an app
 bundle, a development signature and a way to hand back their result. This script links an
@@ -35,10 +35,18 @@ PLATFORMS = {
     # platform: (CFBundleSupportedPlatforms, UIDeviceFamily, extra Info.plist keys)
     "ios": ("iPhoneOS", [1, 2], {"LSRequiresIPhoneOS": True, "UILaunchScreen": {}}),
     "watchos": ("WatchOS", [4], {"WKApplication": True, "WKWatchOnly": True}),
+    "watchos-arm64_32": ("WatchOS", [4], {"WKApplication": True, "WKWatchOnly": True}),
+    "tvos": ("AppleTVOS", [3], {}),
 }
 
 
-SDKS = {"ios": ("iphoneos", "arm64-apple-ios"), "watchos": ("watchos", "arm64-apple-watchos")}
+SDKS = {
+    "ios": ("iphoneos", "arm64-apple-ios"),
+    "watchos": ("watchos", "arm64-apple-watchos"),
+    "watchos-arm64_32": ("watchos", "arm64_32-apple-watchos"),
+    "tvos": ("appletvos", "arm64-apple-tvos"),
+}
+MINIMUM_OS = {"ios": "18.0", "watchos": "11.0", "watchos-arm64_32": "11.0", "tvos": "18.0"}
 
 
 def package(args):
@@ -155,7 +163,7 @@ def main():
     r.set_defaults(function=run)
     args = parser.parse_args()
     if args.command == "package" and args.minimum_os is None:
-        args.minimum_os = {"ios": "18.0", "watchos": "11.0"}[args.platform]
+        args.minimum_os = MINIMUM_OS[args.platform]
     if args.command == "run" and args.arguments[:1] == ["--"]:
         args.arguments = args.arguments[1:]
     args.function(args)
