@@ -198,9 +198,8 @@ What to expect when your numbers differ:
 - `tensors, auto` loads a stateless graph in memory on the Mac and the A13. That route is
   slower and rounds float16 differently, hence the second hash
   ([How a graph runs](../integration/coreml.md#how-a-graph-runs)).
-- With `--carry state` the model fails to load on iOS 18.7.10 and watchOS 11.6.2 (Core ML
-  error -14 on the A12 and the Watch SE above, also for the two-layer cut). Use
-  `--carry tensors` there. The cause is not known.
+- With `--carry state` the model fails to load on iOS 18.7.10 (Core ML error -14 on the A12
+  above, also for the two-layer cut). Use `--carry tensors` there. The cause is not known.
 - With the default chat prompt and repetition penalty, the Mac and the A13 produce different
   replies after the first tokens. Both are coherent. Float16 kernels differ between
   processors, and a penalized near-tie can go either way; the fixed prompt above agrees on
