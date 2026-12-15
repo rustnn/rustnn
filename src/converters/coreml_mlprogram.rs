@@ -6810,8 +6810,13 @@ impl CoremlMlProgramConverter {
         Self::create_mil_operation(mil_ops::WRITE_STATE, inputs, vec![])
     }
 
-    /// Whether the value `name` is the result of a `concat`, looking through `identity`, which
+    /// Whether the MIL value `name` is the result of a `concat`, looking through `identity`, which
     /// Core ML folds away.
+    ///
+    /// This reads the emitted MIL rather than the WebNN operation because Core ML rejects the
+    /// MIL producer, and a WebNN `concat` is not its only source: the `gru` and `lstm` sequence
+    /// lowerings also end in one. It runs once per carried state and scans the block backwards
+    /// from its last operation.
     fn produced_by_concat(operations: &[MilOperation], name: &str) -> bool {
         use crate::protos::coreml::mil_spec::argument::binding::Binding;
         let Some(producer) = operations
