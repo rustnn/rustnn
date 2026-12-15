@@ -1,0 +1,237 @@
+name: CANN Device WPT
+
+# Full WebNN WPT conformance against the CANN/HiAI backend on a physical
+# OpenHarmony device.
+#
+# Called from wpt-conformance.yml on manual workflow_dispatch and directly
+# dispatchable on its own.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cann-device:
+    name: CANN (Device)
+    runs-on: [self-hosted, ohos-device]
+    timeout-minutes: 90
+    concurrency:
+      group: cann-device
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Rust and the aarch64 OHOS target
+        uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Configure the OHOS toolchain
+        env:
+          OHOS_SDK_NATIVE: ${{ vars.OHOS_SDK_NATIVE }}
+          CANN_DDK: ${{ vars.CANN_DDK }}
+        run: |
+          if [ -n "$OHOS_SDK_NATIVE" ]; then
+            echo "OHOS_SDK_NATIVE=$OHOS_SDK_NATIVE" >> "$GITHUB_ENV"
+            echo "CANN_DDK=$CANN_DDK" >> "$GITHUB_ENV"
+            echo "$(dirname "$OHOS_SDK_NATIVE")/toolchains" >> "$GITHUB_PATH"
+          fi
+          if command -v protoc >/dev/null 2>&1; then
+            protoc --version
+          else
+            echo "::warning title=protoc missing::protoc is required to build rustnn"
+          fi
+
+      - name: Detect a physical OHOS device
+        id: device
+        run: |
+          set -euo pipefail
+          if ! command -v hdc >/dev/null 2>&1; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=OHOS device unavailable::hdc is not installed on this runner; CANN device tests skipped."
+            exit 0
+          fi
+          targets="$(hdc list targets 2>/dev/null | tr -d '\r' || true)"
+          printf '%s\n' "$targets"
+          target="$(printf '%s\n' "$targets" \
+            | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
+            | grep -vE '^\[|^127\.0\.0\.1' \
+            | grep -v '^$' \
+            | head -n1 || true)"
+          if [ -n "$target" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "target=$target" >> "$GITHUB_OUTPUT"
+            echo "::notice title=OHOS device detected::$target"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=OHOS device unavailable::No physical OHOS device is connected. CANN device tests skipped; workflow remains green."
+          fi
+
+      - name: Validate CANN build prerequisites
+        if: steps.device.outputs.available == 'true'
+        run: |
+          if [ -z "${OHOS_SDK_NATIVE:-}" ]; then
+            echo "::error title=OHOS_SDK_NATIVE missing::Set the OHOS_SDK_NATIVE repository variable to the OpenHarmony SDK native directory."
+            exit 1
+          fi
+          if [ -z "${CANN_DDK:-}" ]; then
+            echo "::error title=CANN_DDK missing::Set the CANN_DDK repository variable to the CANN-Kit DDK directory."
+            exit 1
+          fi
+          command -v protoc >/dev/null 2>&1 || { echo "::error::protoc is required"; exit 1; }
+
+      - name: Cache WPT checkout
+        if: steps.device.outputs.available == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/wpt
+          key: wpt-${{ runner.os }}-${{ hashFiles('scripts/fetch_wpt.mjs') }}
+          restore-keys: |
+            wpt-${{ runner.os }}-
+
+      - name: Cache cargo build
+        if: steps.device.outputs.available == 'true'
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: ${{ runner.os }}-${{ runner.arch }}-wpt-cann-cargo-v2-${{ hashFiles('Cargo.lock') }}
+
+      - name: Fetch WPT corpus
+        if: steps.device.outputs.available == 'true'
+        run: node scripts/fetch_wpt.mjs
+
+      - name: Build and run full WPT on the CANN device
+        id: wpt
+        if: steps.device.outputs.available == 'true'
+        run: make test-wpt-cann
+
+      - name: Record CANN status and device metadata
+        if: always()
+        env:
+          DEVICE_AVAILABLE: ${{ steps.device.outputs.available }}
+          DEVICE_TARGET: ${{ steps.device.outputs.target }}
+          WPT_OUTCOME: ${{ steps.wpt.outcome }}
+        run: |
+          mkdir -p reports
+          model=unknown software_version=unknown api_version=unknown os_build=unknown
+          if [ "$DEVICE_AVAILABLE" = "true" ] && [ -n "${DEVICE_TARGET:-}" ]; then
+            param() {
+              hdc -t "$DEVICE_TARGET" shell "param get $1" 2>/dev/null \
+                | tr -d '\r' | head -n1 | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' || true
+            }
+            model="$(param const.product.model)"
+            software_version="$(param const.product.software.version)"
+            api_version="$(param const.ohos.apiversion)"
+            os_build="$(param const.ohos.fullname)"
+            [ -n "$os_build" ] || os_build="$software_version"
+            [ -n "$model" ] || model=unknown
+            [ -n "$software_version" ] || software_version=unknown
+            [ -n "$api_version" ] || api_version=unknown
+            [ -n "$os_build" ] || os_build=unknown
+          fi
+          cann_name=unknown cann_version=unknown cann_toolkit=unknown
+          if [ -n "${CANN_DDK:-}" ]; then
+            ddk_info="$(dirname "$CANN_DDK")/ddk_info"
+            if [ -f "$ddk_info" ]; then
+              cann_name="$(sed -n 's/.*"NAME"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ddk_info" | head -n1)"
+              cann_version="$(sed -n 's/.*"VERSION"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ddk_info" | head -n1)"
+            fi
+            cann_toolkit="$(basename "$(dirname "$CANN_DDK")")"
+            [ -n "$cann_name" ] || cann_name=unknown
+            [ -n "$cann_version" ] || cann_version=unknown
+            [ -n "$cann_toolkit" ] || cann_toolkit=unknown
+          fi
+          status=passed reason=""
+          if [ "$DEVICE_AVAILABLE" != "true" ]; then
+            status=skipped reason="no physical OHOS device connected"
+          elif [ "$WPT_OUTCOME" != "success" ]; then
+            status=failed
+            reason="WPT run failed"
+            [ "$WPT_OUTCOME" != "skipped" ] || reason="WPT run did not execute"
+          fi
+          export STATUS="$status" REASON="$reason" MODEL="$model" OS_BUILD="$os_build"
+          export SOFTWARE_VERSION="$software_version" API_VERSION="$api_version"
+          export CANN_NAME="$cann_name" CANN_VERSION="$cann_version" CANN_TOOLKIT="$cann_toolkit"
+          export TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const env = process.env;
+          const commit = env.GITHUB_SHA || null;
+          const server = (env.GITHUB_SERVER_URL || 'https://github.com').replace(/\/+$/, '');
+          const repository = env.GITHUB_REPOSITORY || null;
+          const runId = env.GITHUB_RUN_ID || null;
+          const device = {
+            available: env.DEVICE_AVAILABLE === 'true',
+            model: env.MODEL,
+            osBuild: env.OS_BUILD,
+            softwareVersion: env.SOFTWARE_VERSION,
+            apiVersion: env.API_VERSION,
+          };
+          const cann = {
+            name: env.CANN_NAME,
+            version: env.CANN_VERSION,
+            toolkit: env.CANN_TOOLKIT,
+          };
+          const status = {
+            timestamp: env.TIMESTAMP,
+            commit,
+            commitUrl: commit && repository ? `${server}/${repository}/commit/${commit}` : null,
+            runUrl: runId && repository ? `${server}/${repository}/actions/runs/${runId}` : null,
+            status: env.STATUS,
+            reason: env.REASON || null,
+            device,
+            cann,
+          };
+          fs.writeFileSync('reports/cann-device-status.json', JSON.stringify(status, null, 2) + '\n');
+          if (fs.existsSync('reports/wpt-cann-conformance.json')) {
+            const report = JSON.parse(fs.readFileSync('reports/wpt-cann-conformance.json', 'utf8'));
+            report.meta = { ...(report.meta || {}), device, cann, runUrl: status.runUrl };
+            fs.writeFileSync('reports/wpt-cann-conformance.json', JSON.stringify(report, null, 2) + '\n');
+          }
+          NODE
+          if [ -f reports/wpt-cann-conformance.json ]; then
+            node scripts/wpt_bridge/render_conformance_html.mjs \
+              reports/wpt-cann-conformance.json reports/wpt-cann-conformance.html || true
+          fi
+          {
+            echo "### CANN device WPT: ${status}"
+            echo
+            echo "- Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Device: ${model} | OS build: ${os_build} | API: ${api_version}"
+            echo "- CANN: ${cann_name} ${cann_version} (${cann_toolkit})"
+            [ -z "$reason" ] || echo "- Reason: ${reason}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the CANN device WPT report
+        if: always() && steps.device.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cann-device-wpt-report
+          path: |
+            reports/wpt-cann-conformance.json
+            reports/wpt-cann-conformance.html
+            reports/cann-device-status.json
+          if-no-files-found: warn
+
+      - name: Upload the CANN device status
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cann-device-status
+          path: reports/cann-device-status.json
+          if-no-files-found: warn
+
+      - name: Upload the CANN device last valid run
+        if: always() && steps.device.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cann-device-last-run
+          path: reports/cann-device-status.json
+          if-no-files-found: warn

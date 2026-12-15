@@ -10,6 +10,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
@@ -81,6 +82,33 @@ jobs:
           RUSTNN_GIT_SHA: ${{ github.sha }}
           RUSTNN_GIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
         run: make test-wpt-report || true
+
+      - name: Restore latest valid CANN device status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p reports
+          run_ids="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow cann-device-conformance.yml --branch main --status completed --limit 20 --json databaseId --jq '.[].databaseId' 2>/dev/null || true)"
+          if [ -z "$run_ids" ]; then
+            echo "::notice title=CANN device status::No completed CANN device workflow run found."
+            exit 0
+          fi
+          restored=0
+          for run_id in $run_ids; do
+            rm -rf "$RUNNER_TEMP/cann-status"
+            if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name cann-device-last-run --dir "$RUNNER_TEMP/cann-status" >/dev/null 2>&1; then
+              status_file="$(find "$RUNNER_TEMP/cann-status" -name cann-device-status.json -print -quit)"
+              if [ -n "$status_file" ]; then
+                cp "$status_file" reports/cann-device-status.json
+                echo "Restored CANN device status from last valid run $run_id"
+                restored=1
+                break
+              fi
+            fi
+          done
+          if [ "$restored" -ne 1 ]; then
+            echo "::notice title=CANN device status::No completed CANN device run with a connected device was found."
+          fi
 
       - name: Save WPT conformance report for doc deploys
         # Cache entries are immutable: a fixed key is written once and every later save

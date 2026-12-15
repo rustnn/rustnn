@@ -66,7 +66,7 @@ folds the device shapes to match.
 WPT conformance runs on the device as well: `make test-wpt-cann` cross-compiles the harness
 with the corpus embedded (`wpt-embed-corpus` feature), pushes it with the HiAI libraries over
 `hdc`, runs it single-threaded and retrieves the JSON report; `make wpt-sync-cann` regenerates
-`tests/wpt_conformance/cann_expected_failures.txt`. CI checks the host build and mock library tests; device WPT requires the OpenHarmony hardware.
+`tests/wpt_conformance/cann_expected_failures.txt`. CI checks the host build and mock library tests; the manual `CANN Device WPT` workflow (`workflow_dispatch`, also called from `WPT Conformance` on manual dispatch) runs device WPT on a self-hosted OpenHarmony runner, skips cleanly when no device is connected, and records the device model, OS build and CANN DDK version in the report artifact.
 
 ## Conversion without execution
 
