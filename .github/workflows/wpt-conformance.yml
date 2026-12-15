@@ -125,4 +125,115 @@ jobs:
           name: ${{ matrix.backend.id }}-wpt-conformance-html-report
           path: reports/wpt-conformance.html
 
+  cann-device:
+    name: CANN (Device)
+    # Device availability is detected at runtime with hdc;
+    # when no physical device is connected the job skips.
+    # Fork pull requests never run on the self-hosted device runner.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, ohos-device]
+    timeout-minutes: 90
+    concurrency:
+      group: ohos-device
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Rust and the aarch64 OHOS target
+        uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Configure the OHOS toolchain
+        env:
+          OHOS_SDK_NATIVE: ${{ vars.OHOS_SDK_NATIVE }}
+          CANN_DDK: ${{ vars.CANN_DDK }}
+        run: |
+          if [ -n "$OHOS_SDK_NATIVE" ]; then
+            echo "OHOS_SDK_NATIVE=$OHOS_SDK_NATIVE" >> "$GITHUB_ENV"
+            echo "CANN_DDK=$CANN_DDK" >> "$GITHUB_ENV"
+            echo "$(dirname "$OHOS_SDK_NATIVE")/toolchains" >> "$GITHUB_PATH"
+          fi
+          if command -v protoc >/dev/null 2>&1; then
+            protoc --version
+          else
+            echo "::warning title=protoc missing::protoc is required to build rustnn"
+          fi
+
+      - name: Detect a physical OHOS device
+        id: device
+        run: |
+          set -euo pipefail
+          if ! command -v hdc >/dev/null 2>&1; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=OHOS device unavailable::hdc is not installed on this runner; CANN device tests skipped."
+            exit 0
+          fi
+          targets="$(hdc list targets 2>/dev/null | tr -d '\r' || true)"
+          printf '%s\n' "$targets"
+          target="$(printf '%s\n' "$targets" \
+            | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
+            | grep -vE '^\[|^127\.0\.0\.1' \
+            | grep -v '^$' \
+            | head -n1 || true)"
+          if [ -n "$target" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=OHOS device detected::$target"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=OHOS device unavailable::No physical OHOS device is connected. CANN device tests skipped; CI remains green."
+          fi
+
+      - name: Validate CANN build prerequisites
+        if: steps.device.outputs.available == 'true'
+        run: |
+          if [ -z "${OHOS_SDK_NATIVE:-}" ]; then
+            echo "::error title=OHOS_SDK_NATIVE missing::Set the OHOS_SDK_NATIVE repository variable to the OpenHarmony SDK native directory."
+            exit 1
+          fi
+          if [ -z "${CANN_DDK:-}" ]; then
+            echo "::error title=CANN_DDK missing::Set the CANN_DDK repository variable to the CANN-Kit DDK directory."
+            exit 1
+          fi
+          command -v protoc >/dev/null 2>&1 || { echo "::error::protoc is required"; exit 1; }
+
+      - name: Cache WPT checkout
+        if: steps.device.outputs.available == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/wpt
+          key: wpt-${{ runner.os }}-${{ hashFiles('scripts/fetch_wpt.mjs') }}
+          restore-keys: |
+            wpt-${{ runner.os }}-
+
+      - name: Cache cargo build
+        if: steps.device.outputs.available == 'true'
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: ${{ runner.os }}-${{ runner.arch }}-wpt-cann-cargo-v2-${{ hashFiles('Cargo.lock') }}
+
+      - name: Fetch WPT corpus
+        if: steps.device.outputs.available == 'true'
+        run: node scripts/fetch_wpt.mjs
+
+      - name: Build and run full WPT on the CANN device
+        if: steps.device.outputs.available == 'true'
+        run: make test-wpt-cann
+
+      - name: Upload the CANN device WPT report
+        if: always() && steps.device.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cann-device-wpt-report
+          path: reports/wpt-cann-conformance.json
+          if-no-files-found: warn
+
 
