@@ -22,6 +22,7 @@ This changelog consolidates the previous `RELEASE_NOTES_*.md` files into a singl
 - The ONNX converter, `protos::onnx` and the `webnn-onnx-utils` dependency are behind a new default `onnx` feature (implied by `onnx-runtime`); `webnn-graph` is used without its `onnx` feature. Builds with `default-features = false` and a non-ONNX backend no longer compile the ONNX schema.
 
 ### Fixed
+- CoreML: carried state written from a `concat` (a sliding key/value window) loads on the CPU on iOS 18, watchOS 11 and macOS 15. Those systems failed to plan such a model with error -14; the stored value now passes through a reshape pair.
 - LiteRT: rank-changing reshapes of relaid operands keep the declared channel order instead of flattening NHWC data as NCHW.
 - LiteRT: a softmax output that the NHWC rewrite relaid keeps the declared channel order.
 - LiteRT: zero paddings no longer emit a no-op `PAD` node.
