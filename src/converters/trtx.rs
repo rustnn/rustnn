@@ -778,16 +778,6 @@ impl TrtxConverter {
         }
         for op in &graph.operations {
             match op {
-                Operation::Gather { .. }
-                | Operation::GatherND { .. }
-                | Operation::GatherElements { .. } => {
-                    if op.input_operands().len() >= 2 {
-                        let indices_id = op.input_operands()[1];
-                        if Self::is_graph_constant(graph, indices_id) {
-                            ids.insert(indices_id);
-                        }
-                    }
-                }
                 Operation::QuantizeLinear { .. } => {
                     let ins = op.input_operands();
                     if ins.len() >= 2 {
@@ -827,45 +817,6 @@ impl TrtxConverter {
             }
         }
 
-        // TensorRT constant-folds the entire subgraph that computes Gather indices (an integer
-        // index/shape computation), so every constant transitively feeding those indices is baked and
-        // cannot be refitted. Walk backwards from each gather's indices input across producing
-        // operations, collecting the constants encountered.
-        let mut worklist: Vec<u32> = Vec::new();
-        for op in &graph.operations {
-            if matches!(
-                op,
-                Operation::Gather { .. }
-                    | Operation::GatherND { .. }
-                    | Operation::GatherElements { .. }
-            ) {
-                let ins = op.input_operands();
-                if ins.len() >= 2 {
-                    worklist.push(ins[1]);
-                }
-            }
-        }
-        let mut visited: HashSet<u32> = HashSet::new();
-        while let Some(oid) = worklist.pop() {
-            if !visited.insert(oid) {
-                continue;
-            }
-            if graph
-                .operand(oid)
-                .is_some_and(|o| o.kind == OperandKind::Constant)
-            {
-                ids.insert(oid);
-            }
-            for op in &graph.operations {
-                if op.output_operands_slice().contains(&oid) {
-                    for &in_id in op.input_operands().iter() {
-                        if !visited.contains(&in_id) {
-                            worklist.push(in_id);
-                        }
-                    }
-                }
-            }
-        }
         Ok(ids)
     }
 
