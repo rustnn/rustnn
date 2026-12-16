@@ -295,10 +295,14 @@ image = { version = "0.25", default-features = false, features = [
 ] }
 anyhow = "1.0.102"
 futures-util = "0.3"
+libtest-mimic = "0.8.2"
+
+# Only examples/fast_style_transfer_builder_api downloads files. Its TLS stack (`ring`) does
+# not build for arm64_32 watchOS, and building any example builds every dev-dependency.
+[target.'cfg(not(target_os = "watchos"))'.dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
 ] }
-libtest-mimic = "0.8.2"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 libc = "0.2"
