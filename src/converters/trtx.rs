@@ -4400,12 +4400,14 @@ impl TrtxConverter {
             None
         };
         let src_for_rank1 = dq_tensor.as_ref().unwrap_or(tensor);
+        // Scalar dequantize keeps its input at rank 0. Preserve the parameter rank too:
+        // TensorRT elementwise layers cannot combine [] with [1]. Quantize promotes
+        // its input and parameters together later in the manual elementwise path.
+        if input_shape.is_empty() {
+            return Ok(*src_for_rank1);
+        }
         let mut cur =
             Self::trtx_qdq_ensure_rank1(network, graph, param_operand_id, src_for_rank1, label)?;
-
-        if input_shape.is_empty() {
-            return Ok(cur);
-        }
 
         cur = Self::trtx_prepend_ones_to_trt_rank(network, &cur, input_shape.len(), label)?;
 

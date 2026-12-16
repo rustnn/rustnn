@@ -96,7 +96,8 @@ Rules that hold for every converter:
 - `uint8` is legal only at network I/O or through a cast to or from float; internal `uint8`
   results stay `int32` and become `uint8` at the outputs. Boolean masks are stored as `int8`.
 - `IDequantizeLayer` cannot take `uint8`; unsigned `dequantizeLinear` uses the manual
-  multiply path.
+  multiply path. Scalar dequantization preserves rank 0 for the input, scale and zero
+  point; TensorRT elementwise layers require matching input ranks, including scalars.
 - Integer broadcast uses a stride-0 slice (as `expand` does); `IResizeLayer` rejects integers.
 - Constants are refittable and set after the build; constants that TensorRT folds away (unused,
   or feeding only casts and certain data types) are excluded from refit (`unused_constant_operand_ids`,
