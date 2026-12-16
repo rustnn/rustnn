@@ -1135,6 +1135,540 @@ mod tests {
     }
 
     #[test]
+    fn test_uint8_add_const() {
+        let mut context = CONTEXT.lock().unwrap();
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let desc = MLOperandDescriptor::new(MLOperandDataType::Uint8, vec![4]);
+        let input: MLOperand = builder.input("x", &desc).unwrap();
+        let c = builder
+            .constant_from_vec(&desc, vec![5u8, 5, 5, 5])
+            .unwrap();
+        let output: MLOperand = builder.add(input, c).unwrap();
+        let mut graph = match builder.build(&BTreeMap::from([("y", output)])) {
+            Ok(g) => g,
+            Err(e) => {
+                println!("  Uint8 Add(input, const): BUILD-ERR {e}");
+                return;
+            }
+        };
+        let t_in = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Uint8, vec![4])
+                    .to_writable()
+                    .to_readable(),
+            )
+            .unwrap();
+        let t_out = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Uint8, vec![4]).to_readable(),
+            )
+            .unwrap();
+        context
+            .write_tensor(&t_in, &vec![10u8, 20, 30, 40])
+            .unwrap();
+        match context.dispatch(
+            &mut graph,
+            &BTreeMap::from([("x", &t_in)]),
+            &BTreeMap::from([("y", &t_out)]),
+        ) {
+            Ok(()) => {
+                let mut out = vec![0u8; 4];
+                context.read_tensor(&t_out, &mut out).unwrap();
+                println!("  Uint8 Add(input, const) = {out:?}");
+            }
+            Err(e) => println!("  Uint8 Add(input, const): RUN-ERR {e}"),
+        }
+    }
+
+    #[test]
+    fn test_int32_sub_const() {
+        let mut context = CONTEXT.lock().unwrap();
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let desc = MLOperandDescriptor::new(MLOperandDataType::Int32, vec![4]);
+        let input: MLOperand = builder.input("x", &desc).unwrap();
+        let c = builder
+            .constant_from_vec(&desc, vec![5i32, 5, 5, 5])
+            .unwrap();
+        let output: MLOperand = builder.sub(input, c).unwrap();
+        let mut graph = match builder.build(&BTreeMap::from([("y", output)])) {
+            Ok(g) => g,
+            Err(e) => {
+                println!("  Int32 Sub(input, const): BUILD-ERR {e}");
+                return;
+            }
+        };
+        let t_in = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![4])
+                    .to_writable()
+                    .to_readable(),
+            )
+            .unwrap();
+        let t_out = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![4]).to_readable(),
+            )
+            .unwrap();
+        context
+            .write_tensor(&t_in, &vec![10i32, 20, 30, 40])
+            .unwrap();
+        match context.dispatch(
+            &mut graph,
+            &BTreeMap::from([("x", &t_in)]),
+            &BTreeMap::from([("y", &t_out)]),
+        ) {
+            Ok(()) => {
+                let mut out = vec![0i32; 4];
+                context.read_tensor(&t_out, &mut out).unwrap();
+                println!("  Int32 Sub(input, const) = {out:?}");
+            }
+            Err(e) => println!("  Int32 Sub(input, const): RUN-ERR {e}"),
+        }
+    }
+
+    #[test]
+    fn test_int32_concat_probe() {
+        let mut context = CONTEXT.lock().unwrap();
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let desc = MLOperandDescriptor::new(MLOperandDataType::Int32, vec![2]);
+        let a: MLOperand = builder.input("a", &desc).unwrap();
+        let b: MLOperand = builder.input("b", &desc).unwrap();
+        let output: MLOperand = builder.concat(&[a, b], 0).unwrap();
+        let mut graph = match builder.build(&BTreeMap::from([("y", output)])) {
+            Ok(g) => g,
+            Err(e) => {
+                println!("  Int32 Concat: BUILD-ERR {e}");
+                return;
+            }
+        };
+        let mut t_in = |v: &[i32]| {
+            let t = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![2])
+                        .to_writable()
+                        .to_readable(),
+                )
+                .unwrap();
+            context.write_tensor(&t, v).unwrap();
+            t
+        };
+        let ta = t_in(&[1, 2]);
+        let tb = t_in(&[3, 4]);
+        let t_out = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![4]).to_readable(),
+            )
+            .unwrap();
+        match context.dispatch(
+            &mut graph,
+            &BTreeMap::from([("a", &ta), ("b", &tb)]),
+            &BTreeMap::from([("y", &t_out)]),
+        ) {
+            Ok(()) => {
+                let mut out = vec![0i32; 4];
+                context.read_tensor(&t_out, &mut out).unwrap();
+                println!("  Int32 Concat = {out:?}");
+            }
+            Err(e) => println!("  Int32 Concat: RUN-ERR {e}"),
+        }
+    }
+
+    #[test]
+    fn test_gather_nd_index_probe() {
+        let mut context = CONTEXT.lock().unwrap();
+        for index in [0i32, 1] {
+            let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+            let desc = MLOperandDescriptor::new(MLOperandDataType::Float32, vec![2, 3]);
+            let input: MLOperand = builder.input("x", &desc).unwrap();
+            let idesc = MLOperandDescriptor::new(MLOperandDataType::Int32, vec![2, 3, 2]);
+            let idx: MLOperand = builder.input("i", &idesc).unwrap();
+            let output: MLOperand = builder.gather_nd(input, idx).unwrap();
+            let mut graph = match builder.build(&BTreeMap::from([("y", output)])) {
+                Ok(g) => g,
+                Err(e) => {
+                    println!("  GatherND(idx={index}): BUILD-ERR {e}");
+                    continue;
+                }
+            };
+            let t_x = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![2, 3])
+                        .to_writable()
+                        .to_readable(),
+                )
+                .unwrap();
+            let t_i = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![2, 3, 2])
+                        .to_writable()
+                        .to_readable(),
+                )
+                .unwrap();
+            let t_y = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![2, 3]).to_readable(),
+                )
+                .unwrap();
+            context
+                .write_tensor(&t_x, &vec![1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0])
+                .unwrap();
+            context
+                .write_tensor(&t_i, &vec![0i32, 0, 0, 1, 0, 2, 1, 0, 1, 1, 1, 2])
+                .unwrap();
+            match context.dispatch(
+                &mut graph,
+                &BTreeMap::from([("x", &t_x), ("i", &t_i)]),
+                &BTreeMap::from([("y", &t_y)]),
+            ) {
+                Ok(()) => {
+                    let mut out = vec![0.0f32; 6];
+                    context.read_tensor(&t_y, &mut out).unwrap();
+                    println!("  GatherND(coords) = {out:?}");
+                }
+                Err(e) => println!("  GatherND(idx={index}): RUN-ERR {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_gather_elements() {
+        let mut context = CONTEXT.lock().unwrap();
+        for (indices, expected, as_const) in [
+            (vec![1i32, 3, 0], vec![2.0f32, 4.0, 1.0], false),
+            (vec![-1i32, -2, 3], vec![4.0f32, 3.0, 4.0], true),
+        ] {
+            let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+            let desc = MLOperandDescriptor::new(MLOperandDataType::Float32, vec![4]);
+            let input: MLOperand = builder.input("x", &desc).unwrap();
+            let idesc = MLOperandDescriptor::new(MLOperandDataType::Int32, vec![3]);
+            let idx: MLOperand = if as_const {
+                builder.constant_from_vec(&idesc, indices.clone()).unwrap()
+            } else {
+                builder.input("i", &idesc).unwrap()
+            };
+            let options = rustnn::operator_options::MLGatherOptions {
+                axis: 0,
+                ..Default::default()
+            };
+            let output: MLOperand = builder
+                .gather_elements_with_options(input, idx, options)
+                .unwrap();
+            let mut graph = builder.build(&BTreeMap::from([("y", output)])).unwrap();
+            let t_x = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![4])
+                        .to_writable()
+                        .to_readable(),
+                )
+                .unwrap();
+            let t_i = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![3])
+                        .to_writable()
+                        .to_readable(),
+                )
+                .unwrap();
+            let t_y = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![3]).to_readable(),
+                )
+                .unwrap();
+            context
+                .write_tensor(&t_x, &vec![1.0f32, 2.0, 3.0, 4.0])
+                .unwrap();
+            let mut inputs = BTreeMap::from([("x", &t_x)]);
+            if !as_const {
+                context.write_tensor(&t_i, &indices).unwrap();
+                inputs.insert("i", &t_i);
+            }
+            context
+                .dispatch(&mut graph, &inputs, &BTreeMap::from([("y", &t_y)]))
+                .unwrap();
+            let mut out = vec![0.0f32; 3];
+            context.read_tensor(&t_y, &mut out).unwrap();
+            println!("  GatherElements(const={as_const}, {indices:?}) = {out:?}");
+            assert_eq!(out, expected);
+        }
+    }
+
+    #[test]
+    fn test_int32_reshape_probe() {
+        let mut context = CONTEXT.lock().unwrap();
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let desc = MLOperandDescriptor::new(MLOperandDataType::Int32, vec![2, 2]);
+        let input: MLOperand = builder.input("x", &desc).unwrap();
+        let output: MLOperand = builder
+            .reshape(
+                input,
+                vec![
+                    MLDimension::Static(2),
+                    MLDimension::Static(2),
+                    MLDimension::Static(1),
+                ],
+            )
+            .unwrap();
+        let mut graph = match builder.build(&BTreeMap::from([("y", output)])) {
+            Ok(g) => g,
+            Err(e) => {
+                println!("  Int32 Reshape: BUILD-ERR {e}");
+                return;
+            }
+        };
+        let t_in = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![2, 2])
+                    .to_writable()
+                    .to_readable(),
+            )
+            .unwrap();
+        context.write_tensor(&t_in, &vec![1i32, 2, 3, 4]).unwrap();
+        let t_out = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![2, 2, 1]).to_readable(),
+            )
+            .unwrap();
+        match context.dispatch(
+            &mut graph,
+            &BTreeMap::from([("x", &t_in)]),
+            &BTreeMap::from([("y", &t_out)]),
+        ) {
+            Ok(()) => {
+                let mut out = vec![0i32; 4];
+                context.read_tensor(&t_out, &mut out).unwrap();
+                println!("  Int32 Reshape = {out:?}");
+            }
+            Err(e) => println!("  Int32 Reshape: RUN-ERR {e}"),
+        }
+    }
+
+    #[test]
+    fn test_int32_add_const() {
+        let mut context = CONTEXT.lock().unwrap();
+
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let desc = MLOperandDescriptor::new(MLOperandDataType::Int32, vec![4]);
+        let input: MLOperand = builder.input("x", &desc).unwrap();
+        let c = builder
+            .constant_from_vec(&desc, vec![5i32, 5, 5, 5])
+            .unwrap();
+        let output: MLOperand = builder.add(input, c).unwrap();
+        let mut graph = match builder.build(&BTreeMap::from([("y", output)])) {
+            Ok(g) => g,
+            Err(e) => {
+                println!("  Int32 Add(input, const): BUILD-ERR {e}");
+                return;
+            }
+        };
+        let t_in = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![4])
+                    .to_writable()
+                    .to_readable(),
+            )
+            .unwrap();
+        let t_out = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Int32, vec![4]).to_readable(),
+            )
+            .unwrap();
+        context
+            .write_tensor(&t_in, &vec![10i32, 20, 30, 40])
+            .unwrap();
+        match context.dispatch(
+            &mut graph,
+            &BTreeMap::from([("x", &t_in)]),
+            &BTreeMap::from([("y", &t_out)]),
+        ) {
+            Ok(()) => {
+                let mut out = vec![0i32; 4];
+                context.read_tensor(&t_out, &mut out).unwrap();
+                println!("  Int32 Add(input, const) = {out:?}");
+            }
+            Err(e) => println!("  Int32 Add(input, const): RUN-ERR {e}"),
+        }
+    }
+
+    #[test]
+    fn test_pad_constant_value() {
+        let mut context = CONTEXT.lock().unwrap();
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let desc = MLOperandDescriptor::new(MLOperandDataType::Float32, vec![2, 2]);
+        let input: MLOperand = builder.input("x", &desc).unwrap();
+        let options = rustnn::operator_options::MLPadOptions {
+            value: Some(serde_json::json!(9.0)),
+            ..Default::default()
+        };
+        let output: MLOperand = builder
+            .pad_with_options(input, vec![1, 0], vec![0, 1], options)
+            .unwrap();
+        let mut graph = builder.build(&BTreeMap::from([("y", output)])).unwrap();
+        let t_in = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![2, 2])
+                    .to_writable()
+                    .to_readable(),
+            )
+            .unwrap();
+        let t_out = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![3, 3]).to_readable(),
+            )
+            .unwrap();
+        context
+            .write_tensor(&t_in, &vec![1.0f32, 2.0, 3.0, 4.0])
+            .unwrap();
+        context
+            .dispatch(
+                &mut graph,
+                &BTreeMap::from([("x", &t_in)]),
+                &BTreeMap::from([("y", &t_out)]),
+            )
+            .unwrap();
+        let mut out = vec![0.0f32; 9];
+        context.read_tensor(&t_out, &mut out).unwrap();
+        println!("  Pad(constant 9) = {out:?}");
+        assert_eq!(out, [9.0f32, 9.0, 9.0, 1.0, 2.0, 9.0, 3.0, 4.0, 9.0]);
+    }
+
+    #[test]
+    fn test_pad_edge_and_reflection() {
+        let mut context = CONTEXT.lock().unwrap();
+        for (mode, expected) in [
+            (
+                net_pad_mode_edge(),
+                vec![
+                    1.0f32, 1.0, 2.0, 2.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 3.0, 3.0, 4.0,
+                    4.0,
+                ],
+            ),
+            (
+                net_pad_mode_reflection(),
+                vec![
+                    4.0f32, 3.0, 4.0, 3.0, 2.0, 1.0, 2.0, 1.0, 4.0, 3.0, 4.0, 3.0, 2.0, 1.0, 2.0,
+                    1.0,
+                ],
+            ),
+        ] {
+            let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+            let desc = MLOperandDescriptor::new(MLOperandDataType::Float32, vec![2, 2]);
+            let input: MLOperand = builder.input("x", &desc).unwrap();
+            let options = rustnn::operator_options::MLPadOptions {
+                mode,
+                ..Default::default()
+            };
+            let output: MLOperand = builder
+                .pad_with_options(input, vec![1, 1], vec![1, 1], options)
+                .unwrap();
+            let mut graph = builder.build(&BTreeMap::from([("y", output)])).unwrap();
+            let t_in = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![2, 2])
+                        .to_writable()
+                        .to_readable(),
+                )
+                .unwrap();
+            let t_out = context
+                .create_tensor(
+                    &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![4, 4]).to_readable(),
+                )
+                .unwrap();
+            context
+                .write_tensor(&t_in, &vec![1.0f32, 2.0, 3.0, 4.0])
+                .unwrap();
+            context
+                .dispatch(
+                    &mut graph,
+                    &BTreeMap::from([("x", &t_in)]),
+                    &BTreeMap::from([("y", &t_out)]),
+                )
+                .unwrap();
+            let mut out = vec![0.0f32; 16];
+            context.read_tensor(&t_out, &mut out).unwrap();
+            println!("  Pad(mode) = {out:?}");
+            assert_eq!(out, expected);
+        }
+    }
+
+    fn net_pad_mode_edge() -> rustnn::operator_enums::MLPaddingMode {
+        rustnn::operator_enums::MLPaddingMode::Edge
+    }
+
+    fn net_pad_mode_reflection() -> rustnn::operator_enums::MLPaddingMode {
+        rustnn::operator_enums::MLPaddingMode::Reflection
+    }
+
+    #[test]
+    fn test_const_only_graph_output() {
+        let mut context = CONTEXT.lock().unwrap();
+
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let desc = MLOperandDescriptor::new(MLOperandDataType::Float32, vec![4]);
+        let a = builder
+            .constant_from_vec(&desc, vec![1.0f32, 2.0, 3.0, 4.0])
+            .unwrap();
+        let b = builder
+            .constant_from_vec(&desc, vec![10.0f32, 20.0, 30.0, 40.0])
+            .unwrap();
+        let output: MLOperand = builder.add(a, b).unwrap();
+        let mut graph = builder.build(&BTreeMap::from([("y", output)])).unwrap();
+
+        let t_out = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![4]).to_readable(),
+            )
+            .unwrap();
+        context
+            .dispatch(
+                &mut graph,
+                &BTreeMap::new(),
+                &BTreeMap::from([("y", &t_out)]),
+            )
+            .unwrap();
+        let mut out = vec![0.0f32; 4];
+        context.read_tensor(&t_out, &mut out).unwrap();
+        println!("  Add(const, const) = {:?}", out);
+        assert_eq!(out, [11.0f32, 22.0, 33.0, 44.0]);
+    }
+
+    #[test]
+    fn test_add_const_with_input() {
+        let mut context = CONTEXT.lock().unwrap();
+
+        let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+        let desc_in = MLOperandDescriptor::new(MLOperandDataType::Float32, vec![4]);
+        let input: MLOperand = builder.input("x", &desc_in).unwrap();
+        let c = builder
+            .constant_from_vec(&desc_in, vec![1.0f32, 2.0, 3.0, 4.0])
+            .unwrap();
+        let output: MLOperand = builder.add(input, c).unwrap();
+        let mut graph = builder.build(&BTreeMap::from([("y", output)])).unwrap();
+
+        let tdesc = MLTensorDescriptor::new(MLOperandDataType::Float32, vec![4])
+            .to_writable()
+            .to_readable();
+        let t_in = context.create_tensor(&tdesc).unwrap();
+        let t_out = context
+            .create_tensor(
+                &MLTensorDescriptor::new(MLOperandDataType::Float32, vec![4]).to_readable(),
+            )
+            .unwrap();
+        context
+            .write_tensor(&t_in, &vec![10.0f32, 20.0, 30.0, 40.0])
+            .unwrap();
+        context
+            .dispatch(
+                &mut graph,
+                &BTreeMap::from([("x", &t_in)]),
+                &BTreeMap::from([("y", &t_out)]),
+            )
+            .unwrap();
+        let mut out = vec![0.0f32; 4];
+        context.read_tensor(&t_out, &mut out).unwrap();
+        println!("  Add(input, const) = {:?}", out);
+        assert_eq!(out, [11.0f32, 22.0, 33.0, 44.0]);
+    }
+
+    #[test]
     fn test_mul_broadcast() {
         let mut context = CONTEXT.lock().unwrap();
 
