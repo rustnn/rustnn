@@ -133,7 +133,7 @@ fn reuse_identity_preserves_native_types_and_owned_results() {
             let mut context = context(mode);
             let shape = vec![Dimension::Static(6)];
             let mut graph = context
-                .rustnn_build_graph(identity((*dtype).into(), shape.clone(), shape))
+                .rustnn_build_graph(identity(*dtype, shape.clone(), shape))
                 .unwrap();
             let input = tensor(&mut context, *dtype, &[6]);
             let output = tensor(&mut context, *dtype, &[6]);
