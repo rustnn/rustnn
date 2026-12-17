@@ -9,6 +9,9 @@
 //! alternate as input and output; this works on every backend. On Core ML the window can
 //! instead live inside the model as an `MLState`, which skips the copies.
 
+// Each front end uses a part of this module.
+#![allow(dead_code)]
+
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -389,6 +392,12 @@ impl Chat {
     /// Token ids of the whole conversation so far.
     pub fn tokens(&self) -> &[u32] {
         &self.tokens
+    }
+
+    /// Starts a new conversation. Position zero masks every older window entry, so the
+    /// window itself needs no clearing.
+    pub fn reset(&mut self) {
+        self.tokens.clear();
     }
 
     /// Runs the graph on one token at the next position; the logits tensor then holds the

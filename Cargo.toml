@@ -302,6 +302,10 @@ libc = "0.2"
 tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 
+# The terminal chat, examples/smollm2_tui.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "tvos", target_os = "watchos", target_os = "android")))'.dev-dependencies]
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
 
@@ -323,6 +327,11 @@ required-features = ["native-examples"]
 [[example]]
 name = "smollm2"
 path = "examples/smollm2.rs"
+required-features = ["native-examples"]
+
+[[example]]
+name = "smollm2_tui"
+path = "examples/smollm2_tui.rs"
 required-features = ["native-examples"]
 
 [[example]]

@@ -17,6 +17,7 @@ same everywhere.
 | `examples/smollm2/chat.rs` | The session: context options from the WebNN hints, tensors, the decode loop, the chat template |
 | `examples/smollm2/cli.rs` | A front end: arguments, the turns of a conversation, the JSON receipt |
 | `examples/smollm2.rs`, `examples/smollm2_device.rs` | `cli.rs` as a program and as a static library for the Apple app host |
+| `examples/smollm2_tui.rs` | A second front end: an interactive terminal chat |
 
 `chat.rs` is the part to copy into an application. `Chat::open` loads a bundle,
 `Chat::say` answers one user turn and streams the text to a closure:
@@ -84,6 +85,21 @@ against 8.
 
 Once the conversation is longer than the window (512 positions by default, `--window` when
 authoring), the oldest positions drop out, the system prompt first.
+
+## Chat in the terminal
+
+`examples/smollm2_tui.rs` is the same session behind a [Ratatui](https://ratatui.rs)
+interface. It takes the bundle, backend and decoding switches of the command-line example:
+
+```bash
+cargo run --release --features native-examples,onnx-runtime --example smollm2_tui -- \
+  --bundle smollm2-bundle-f32
+```
+
+Enter sends the message, `/new` starts a new conversation and Esc quits. The header shows the
+backend and how much of the window the conversation has used; the footer shows the rate of
+the last reply. The model runs on its own thread and sends text to the screen over a channel,
+which is the pattern to copy for any interactive application.
 
 ## Reference run: ONNX Runtime on x86
 

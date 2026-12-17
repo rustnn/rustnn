@@ -11,7 +11,7 @@
 //!
 //! - `smollm2/author.rs` builds the graph with `MLGraphBuilder` and quantizes the weights;
 //! - `smollm2/chat.rs` is the session: context options, tensors, the decode loop;
-//! - `smollm2/cli.rs` is this front end.
+//! - `smollm2/cli.rs` is this front end. `smollm2_tui.rs` is another, an interactive chat.
 //!
 //! The receipt records build time, decode rate, peak memory and a hash of the token stream,
 //! so two runs can be compared exactly. `docs/user-guide/smollm2.md` has the commands for
