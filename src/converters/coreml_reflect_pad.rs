@@ -23,7 +23,7 @@
 //! above 1 on that axis, runs. The same programs run on Apple Silicon.
 //!
 //! A reflection pad never pads a size-1 axis, so the second-to-last axis of such a pad is
-//! unpadded. This prepass rewrites the pad, on a clone of the [`GraphInfo`], as
+//! unpadded. This prepass rewrites the pad in place as
 //! `reshape([.., 1, W] -> [.., W, 1])`, a pad of the second-to-last axis, and
 //! `reshape` back to the original output, which keeps its operand index and name. A rank-1
 //! input `[W]` becomes `[W, 1]`. Reshapes are free views, so the rewrite runs on every
@@ -57,21 +57,22 @@ fn candidate(graph: &GraphInfo, operation: &Operation) -> Option<Vec<u32>> {
     (last_padded && unit_before_last && operation.output_operand().is_some()).then_some(shape)
 }
 
-/// Returns a copy of `graph` with every affected reflection pad rewritten, or `None` when
-/// there is none (the caller then lowers the original without cloning it).
-pub(crate) fn rewrite_reflect_pads(graph: &GraphInfo) -> Option<GraphInfo> {
-    if !graph
+/// Whether `graph` has a reflection pad [`rewrite_reflect_pads`] changes, so a borrowed
+/// graph is cloned only when it does.
+pub(crate) fn needs_rewrite(graph: &GraphInfo) -> bool {
+    graph
         .operations
         .iter()
         .any(|operation| candidate(graph, operation).is_some())
-    {
-        return None;
-    }
-    let mut rewritten = graph.clone();
-    let mut operations = Vec::with_capacity(graph.operations.len() + 2);
-    for operation in &graph.operations {
-        let Some(shape) = candidate(graph, operation) else {
-            operations.push(operation.clone());
+}
+
+/// Rewrites every affected reflection pad of `graph` in place; constants are not copied.
+pub(crate) fn rewrite_reflect_pads(graph: &mut GraphInfo) {
+    let original = std::mem::take(&mut graph.operations);
+    let mut operations = Vec::with_capacity(original.len() + 2);
+    for operation in original {
+        let Some(shape) = candidate(graph, &operation) else {
+            operations.push(operation);
             continue;
         };
         let Operation::Pad {
@@ -84,6 +85,7 @@ pub(crate) fn rewrite_reflect_pads(graph: &GraphInfo) -> Option<GraphInfo> {
         else {
             unreachable!("candidate only accepts pad");
         };
+        let input = &input;
         let output = outputs[0];
         let data_type = graph.operands[*input as usize].descriptor.data_type;
         let width = *shape.last().unwrap();
@@ -123,8 +125,12 @@ pub(crate) fn rewrite_reflect_pads(graph: &GraphInfo) -> Option<GraphInfo> {
             .name
             .clone()
             .unwrap_or_else(|| format!("operand_{output}"));
+        let output_shape = graph.operands[output as usize]
+            .descriptor
+            .static_shape()
+            .expect("a static pad input has a static output");
         let mut add = |shape: &[u32], suffix: &str| -> u32 {
-            rewritten.operands.push(Operand {
+            graph.operands.push(Operand {
                 kind: OperandKind::Intermediate,
                 descriptor: OperandDescriptor {
                     data_type,
@@ -133,14 +139,10 @@ pub(crate) fn rewrite_reflect_pads(graph: &GraphInfo) -> Option<GraphInfo> {
                 },
                 name: Some(format!("{base}_{suffix}")),
             });
-            (rewritten.operands.len() - 1) as u32
+            (graph.operands.len() - 1) as u32
         };
         let moved = add(&moved_shape, "reflect_in");
         let padded = add(&padded_shape, "reflect_out");
-        let output_shape = graph.operands[output as usize]
-            .descriptor
-            .static_shape()
-            .expect("a static pad input has a static output");
 
         operations.push(Operation::Reshape {
             input: *input,
@@ -155,7 +157,7 @@ pub(crate) fn rewrite_reflect_pads(graph: &GraphInfo) -> Option<GraphInfo> {
             input: moved,
             beginning_padding: moved_begin,
             ending_padding: moved_end,
-            options: options.clone(),
+            options,
             outputs: vec![padded],
         });
         operations.push(Operation::Reshape {
@@ -168,8 +170,7 @@ pub(crate) fn rewrite_reflect_pads(graph: &GraphInfo) -> Option<GraphInfo> {
             outputs: vec![output],
         });
     }
-    rewritten.operations = operations;
-    Some(rewritten)
+    graph.operations = operations;
 }
 
 #[cfg(test)]
@@ -224,7 +225,9 @@ mod tests {
     #[test]
     fn rank_one_reflection_pad_moves_to_a_column() {
         let graph = pad_graph(&[8], &[1], &[2], MLPaddingMode::Reflection);
-        let rewritten = rewrite_reflect_pads(&graph).unwrap();
+        assert!(needs_rewrite(&graph));
+        let mut rewritten = graph.clone();
+        rewrite_reflect_pads(&mut rewritten);
         let [
             Operation::Reshape { outputs: moved, .. },
             Operation::Pad {
@@ -255,7 +258,9 @@ mod tests {
             &[0, 0, 3],
             MLPaddingMode::Reflection,
         );
-        let rewritten = rewrite_reflect_pads(&graph).unwrap();
+        assert!(needs_rewrite(&graph));
+        let mut rewritten = graph.clone();
+        rewrite_reflect_pads(&mut rewritten);
         let Operation::Pad {
             beginning_padding,
             ending_padding,
@@ -282,7 +287,7 @@ mod tests {
             pad_graph(&[2, 8], &[0, 1], &[0, 1], MLPaddingMode::Reflection),
             pad_graph(&[8, 1], &[1, 0], &[1, 0], MLPaddingMode::Reflection),
         ] {
-            assert!(rewrite_reflect_pads(&graph).is_none());
+            assert!(!needs_rewrite(&graph));
         }
     }
 }
