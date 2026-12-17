@@ -376,7 +376,11 @@ fn run(args: &Args) -> Result<Value> {
 /// Parses the arguments, runs the decode and reports the receipt.
 pub fn entry() {
     let mut args = Args::parse();
-    let on_device = cfg!(any(target_os = "ios", target_os = "watchos"));
+    let on_device = cfg!(any(
+        target_os = "ios",
+        target_os = "tvos",
+        target_os = "watchos"
+    ));
     if on_device {
         // The bundle ships inside the app; the cache and the receipt go to the app's caches.
         let app = std::env::current_exe().unwrap();
