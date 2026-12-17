@@ -188,6 +188,7 @@ greedy tokens, one run per row unless a range is given. Rates move with thermal 
 | | tensors, auto | 8.7 s | 23 tok/s | 843 MiB | `e2b450fbb2d994c6` |
 | iPhone XS Max (A12), iOS 18.7.10 | tensors, export | 3.4 s | 23 tok/s | 724 MiB | `2db53a2d95685f0b` |
 | | tensors, auto | 9.9 s | 19 tok/s | 841 MiB | `2db53a2d95685f0b` |
+| | state, auto (2026-12-14) | 4.0 s | 23 tok/s | 835 MiB | `2db53a2d95685f0b` |
 | Apple Watch Series 10, watchOS 27.2 | state, auto, `--layers 2`, 16 tokens | 0.7 s | not timed | 215 MiB | `deb9a7079c2fa62e`, as on the Mac |
 | Apple TV 4K 1st gen (A10X), tvOS 26.6 | state, auto | 8.4 s | 16 tok/s | 736 MiB | `2db53a2d95685f0b` |
 | | tensors, auto | 18.7 s | 11 tok/s | 555 MiB | `2db53a2d95685f0b` |
@@ -198,8 +199,6 @@ What to expect when your numbers differ:
 - `tensors, auto` loads a stateless graph in memory on the Mac and the A13. That route is
   slower and rounds float16 differently, hence the second hash
   ([How a graph runs](../integration/coreml.md#how-a-graph-runs)).
-- With `--carry state` the model fails to load on iOS 18.7.10 (Core ML error -14 on the A12
-  above, also for the two-layer cut). Use `--carry tensors` there. The cause is not known.
 - With the default chat prompt and repetition penalty, the Mac and the A13 produce different
   replies after the first tokens. Both are coherent. Float16 kernels differ between
   processors, and a penalized near-tie can go either way; the fixed prompt above agrees on
