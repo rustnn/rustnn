@@ -17,9 +17,7 @@ use std::ptr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use objc::rc::autoreleasepool;
-use objc::runtime::Object;
-use objc::{class, msg_send, sel, sel_impl};
+use super::objc_bridge::{AnyObject, autoreleasepool, class, msg_send};
 
 use super::load::{
     CacheOutcome, CoremlLoadRoute, compute_unit_for_device, resolve_compile_route_for_target,
@@ -381,7 +379,7 @@ fn load_entry(
     }
     let bundle = entry.bundle();
     let mut trace = LoadTrace::new(device_type);
-    autoreleasepool(|| unsafe {
+    autoreleasepool(|_| unsafe {
         // `fileURLWithPath:` returns an autoreleased URL; the pool releases it.
         let compiled_url = trace.prepare(route, || nsurl_from_path(&bundle))?;
         let (model, name) = trace.policies(route, |code| load_compiled_url(compiled_url, code))?;
@@ -407,11 +405,14 @@ fn load_entry(
 
 /// `MLModel(contentsOf:configuration:)` through the exception shim; the returned model is
 /// owned (+1) by the caller.
-unsafe fn load_compiled_url(compiled_url: *mut Object, code: i64) -> Result<*mut Object, String> {
-    let config: *mut Object = unsafe { msg_send![class!(MLModelConfiguration), new] };
+unsafe fn load_compiled_url(
+    compiled_url: *mut AnyObject,
+    code: i64,
+) -> Result<*mut AnyObject, String> {
+    let config: *mut AnyObject = unsafe { msg_send![class!(MLModelConfiguration), new] };
     let _config_guard = ReleaseOnDrop(config);
-    let () = unsafe { msg_send![config, setComputeUnits: code] };
-    let mut model: *mut Object = ptr::null_mut();
+    let () = unsafe { msg_send![config, setComputeUnits: code as isize] };
+    let mut model: *mut AnyObject = ptr::null_mut();
     let mut error = [0u8; 1024];
     let status = unsafe {
         rustnn_coreml_load(

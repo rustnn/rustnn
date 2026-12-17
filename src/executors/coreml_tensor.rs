@@ -46,7 +46,7 @@ pub(crate) struct NativeTensor {
     layout: Layout,
     capacity: usize,
     dtype: DataType,
-    view: *mut Object,
+    view: *mut AnyObject,
     shape: Vec<i64>,
 }
 
@@ -103,7 +103,7 @@ impl NativeTensor {
         Ok(())
     }
 
-    fn array(&mut self, descriptor: &OperandDescriptor) -> Result<*mut Object, GraphError> {
+    fn array(&mut self, descriptor: &OperandDescriptor) -> Result<*mut AnyObject, GraphError> {
         let shape = physical_shape(descriptor)?;
         let length = descriptor
             .byte_length()
@@ -314,12 +314,12 @@ pub(crate) fn run_coreml_tensors(
     // Capture source-proven copies before retaining input locks or predicting.
     // Native output arrays are never used to infer exact-copy provenance.
     let mut copies = snapshot_tensor_copies(model, inputs, outputs)?;
-    autoreleasepool(|| unsafe {
-        let model_description: *mut Object = msg_send![model.model, modelDescription];
-        let input_descs: *mut Object = msg_send![model_description, inputDescriptionsByName];
-        let output_descs: *mut Object = msg_send![model_description, outputDescriptionsByName];
-        let dict: *mut Object = msg_send![class!(NSMutableDictionary), dictionary];
-        let backings: *mut Object = msg_send![class!(NSMutableDictionary), dictionary];
+    autoreleasepool(|_| unsafe {
+        let model_description: *mut AnyObject = msg_send![model.model, modelDescription];
+        let input_descs: *mut AnyObject = msg_send![model_description, inputDescriptionsByName];
+        let output_descs: *mut AnyObject = msg_send![model_description, outputDescriptionsByName];
+        let dict: *mut AnyObject = msg_send![class!(NSMutableDictionary), dictionary];
+        let backings: *mut AnyObject = msg_send![class!(NSMutableDictionary), dictionary];
         let mut guards = Vec::new();
         let mut destinations = HashMap::new();
         let mut backed_features = HashSet::new();
@@ -368,9 +368,9 @@ pub(crate) fn run_coreml_tensors(
                     array
                 }
             };
-            let feature: *mut Object =
+            let feature: *mut AnyObject =
                 msg_send![class!(MLFeatureValue), featureValueWithMultiArray: array];
-            let _: () = msg_send![dict, setObject: feature forKey: key];
+            let _: () = msg_send![dict, setObject: feature, forKey: key];
         }
         for (name, binding) in outputs {
             if let CoremlTensorStorage::Native(native) = binding.storage {
@@ -387,12 +387,13 @@ pub(crate) fn run_coreml_tensors(
                     && !backed_features.contains(physical)
                     && code.is_some_and(|code| same_type(binding.descriptor.data_type, code))
                 {
-                    let feature: *mut Object =
+                    let feature: *mut AnyObject =
                         msg_send![class!(MLFeatureValue), featureValueWithMultiArray: array];
-                    let description: *mut Object = msg_send![output_descs, objectForKey: key];
-                    let constraint: *mut Object = msg_send![description, multiArrayConstraint];
-                    let shape_constraint: *mut Object = msg_send![constraint, shapeConstraint];
-                    let constraint_type: i64 = msg_send![shape_constraint, type];
+                    let description: *mut AnyObject = msg_send![output_descs, objectForKey: key];
+                    let constraint: *mut AnyObject = msg_send![description, multiArrayConstraint];
+                    let shape_constraint: *mut AnyObject = msg_send![constraint, shapeConstraint];
+                    let constraint_type: isize = msg_send![shape_constraint, type];
+                    let constraint_type = constraint_type as i64;
                     let allowed: bool = msg_send![description, isAllowedValue: feature];
                     // CoreML rejects outputBackings for flexible output features,
                     // even when isAllowedValue accepts this particular shape.
@@ -400,13 +401,13 @@ pub(crate) fn run_coreml_tensors(
                     // (MLMultiArrayShapeConstraintTypeEnumerated = 2). Ranged,
                     // multi-shape and unconstrained outputs use the copy fallback.
                     let enumerated_count = if constraint_type == 2 {
-                        let shapes: *mut Object = msg_send![shape_constraint, enumeratedShapes];
+                        let shapes: *mut AnyObject = msg_send![shape_constraint, enumeratedShapes];
                         msg_send![shapes, count]
                     } else {
                         0
                     };
                     if is_fixed_output_shape(constraint_type, enumerated_count) && allowed {
-                        let _: () = msg_send![backings, setObject: array forKey: key];
+                        let _: () = msg_send![backings, setObject: array, forKey: key];
                         backed_features.insert(physical);
                         statistics.output_backings_requested += 1;
                         destinations.insert(name, (guards.len(), true));
@@ -421,10 +422,10 @@ pub(crate) fn run_coreml_tensors(
         }
         let _compact_input_owners =
             input_views::bind(model.model, dict, &model.aliases.compact_input_views)?;
-        let mut create_error: *mut Object = ptr::null_mut();
-        let provider_alloc: *mut Object = msg_send![class!(MLDictionaryFeatureProvider), alloc];
-        let provider: *mut Object =
-            msg_send![provider_alloc, initWithDictionary: dict error: &mut create_error];
+        let mut create_error: *mut AnyObject = ptr::null_mut();
+        let provider_alloc: *mut AnyObject = msg_send![class!(MLDictionaryFeatureProvider), alloc];
+        let provider: *mut AnyObject =
+            msg_send![provider_alloc, initWithDictionary: dict, error: &mut create_error];
         if provider.is_null() {
             return Err(failed(ns_error_to_string(
                 create_error,
@@ -432,7 +433,7 @@ pub(crate) fn run_coreml_tensors(
             )));
         }
         let _provider_guard = ReleaseOnDrop(provider);
-        let mut output_provider: *mut Object = ptr::null_mut();
+        let mut output_provider: *mut AnyObject = ptr::null_mut();
         let mut error = [0u8; 1024];
         let status = match state {
             Some(state) => rustnn_coreml_predict_stateful(
@@ -477,15 +478,15 @@ pub(crate) fn run_coreml_tensors(
             }
             let physical = model.aliases.outputs.get(name).unwrap_or(name);
             let key = nsstring_from_str(physical)?;
-            let feature: *mut Object = msg_send![output_provider, featureValueForName: key];
+            let feature: *mut AnyObject = msg_send![output_provider, featureValueForName: key];
             if feature.is_null() {
                 return Err(failed(format!("missing output '{name}'")));
             }
-            let array: *mut Object = msg_send![feature, multiArrayValue];
+            let array: *mut AnyObject = msg_send![feature, multiArrayValue];
             if array.is_null() {
                 return Err(failed(format!("output '{name}' is not a tensor")));
             }
-            let actual_shape: *mut Object = msg_send![array, shape];
+            let actual_shape: *mut AnyObject = msg_send![array, shape];
             let actual_shape = nsarray_to_i64_vec(actual_shape)?;
             let expected_shape = physical_shape(binding.descriptor)?;
             if actual_shape != expected_shape {
@@ -514,7 +515,7 @@ pub(crate) fn run_coreml_tensors(
 }
 
 unsafe fn copy_output(
-    array: *mut Object,
+    array: *mut AnyObject,
     destination: &mut NativeTensor,
     descriptor: &OperandDescriptor,
 ) -> Result<(), GraphError> {
@@ -587,15 +588,15 @@ unsafe extern "C" {
         strides: *const i64,
         rank: usize,
         dtype: i32,
-        out: *mut *mut Object,
+        out: *mut *mut AnyObject,
         error: *mut c_char,
         error_length: usize,
     ) -> i32;
     fn rustnn_coreml_predict_backed(
-        model: *mut Object,
-        features: *mut Object,
-        backings: *mut Object,
-        out: *mut *mut Object,
+        model: *mut AnyObject,
+        features: *mut AnyObject,
+        backings: *mut AnyObject,
+        out: *mut *mut AnyObject,
         error: *mut c_char,
         error_length: usize,
     ) -> i32;
@@ -609,7 +610,7 @@ unsafe fn rustnn_coreml_array_view(
     _strides: *const i64,
     _rank: usize,
     _dtype: i32,
-    _out: *mut *mut Object,
+    _out: *mut *mut AnyObject,
     _error: *mut c_char,
     _length: usize,
 ) -> i32 {
@@ -617,10 +618,10 @@ unsafe fn rustnn_coreml_array_view(
 }
 #[cfg(not(target_vendor = "apple"))]
 unsafe fn rustnn_coreml_predict_backed(
-    _model: *mut Object,
-    _features: *mut Object,
-    _backings: *mut Object,
-    _out: *mut *mut Object,
+    _model: *mut AnyObject,
+    _features: *mut AnyObject,
+    _backings: *mut AnyObject,
+    _out: *mut *mut AnyObject,
     _error: *mut c_char,
     _length: usize,
 ) -> i32 {
@@ -776,7 +777,7 @@ mod tests {
                 bytemuck::cast_slice(&[0xc180u16, 0x3c00, 0x57b0, 0x7bff]).to_vec(),
             ),
         ];
-        autoreleasepool(|| {
+        autoreleasepool(|_| {
             for (kind, dtype, packed, expected) in cases {
                 for strides in [[2i64, 1], [3, 1], [1, 2]] {
                     let element = kind.element_size();
@@ -811,7 +812,7 @@ mod tests {
 
     #[test]
     fn native_output_fallback_rejects_mismatched_count_and_destination_type() {
-        autoreleasepool(|| {
+        autoreleasepool(|_| {
             let mut source = [1f32, 2., 3., 4.];
             let view = unsafe {
                 view(
@@ -880,7 +881,7 @@ mod tests {
                 .to_vec(),
             ),
         ];
-        autoreleasepool(|| {
+        autoreleasepool(|_| {
             for (kind, packed) in cases {
                 for strides in [[4i64, 1], [6, 1], [1, 2]] {
                     let element = kind.element_size();
@@ -955,35 +956,40 @@ mod tests {
         .unwrap();
         let mut input = CoremlTensorStorage::new(DataType::Float32, 12, true).unwrap();
         let output = CoremlTensorStorage::new(DataType::Float32, 12, true).unwrap();
-        let (eligible, dtype, constraint_type, shape_count, allowed) = autoreleasepool(|| unsafe {
-            let model_description: *mut Object = msg_send![model.model, modelDescription];
-            let descriptions: *mut Object = msg_send![model_description, outputDescriptionsByName];
-            let key = nsstring_from_str("result").unwrap();
-            let description: *mut Object = msg_send![descriptions, objectForKey: key];
-            let constraint: *mut Object = msg_send![description, multiArrayConstraint];
-            assert!(!constraint.is_null(), "result must have array metadata");
-            let dtype: i64 = msg_send![constraint, dataType];
-            let shape_constraint: *mut Object = msg_send![constraint, shapeConstraint];
-            let constraint_type: i64 = msg_send![shape_constraint, type];
-            let shape_count: usize = if constraint_type == 2 {
-                let shapes: *mut Object = msg_send![shape_constraint, enumeratedShapes];
-                msg_send![shapes, count]
-            } else {
-                0
-            };
-            let CoremlTensorStorage::Native(native) = &output else {
-                panic!("native output storage");
-            };
-            let mut guard = native.lock().unwrap();
-            let array = guard.array(&descriptor).unwrap();
-            let feature: *mut Object =
-                msg_send![class!(MLFeatureValue), featureValueWithMultiArray: array];
-            let allowed: bool = msg_send![description, isAllowedValue: feature];
-            // Inspect the loaded model independently of the production predicate.
-            // Metadata can differ by runtime; an ineligible output must still copy.
-            let eligible = dtype == 65568 && constraint_type == 2 && shape_count == 1 && allowed;
-            (eligible, dtype, constraint_type, shape_count, allowed)
-        });
+        let (eligible, dtype, constraint_type, shape_count, allowed) =
+            autoreleasepool(|_| unsafe {
+                let model_description: *mut AnyObject = msg_send![model.model, modelDescription];
+                let descriptions: *mut AnyObject =
+                    msg_send![model_description, outputDescriptionsByName];
+                let key = nsstring_from_str("result").unwrap();
+                let description: *mut AnyObject = msg_send![descriptions, objectForKey: key];
+                let constraint: *mut AnyObject = msg_send![description, multiArrayConstraint];
+                assert!(!constraint.is_null(), "result must have array metadata");
+                let dtype: isize = msg_send![constraint, dataType];
+                let dtype = dtype as i64;
+                let shape_constraint: *mut AnyObject = msg_send![constraint, shapeConstraint];
+                let constraint_type: isize = msg_send![shape_constraint, type];
+                let constraint_type = constraint_type as i64;
+                let shape_count: usize = if constraint_type == 2 {
+                    let shapes: *mut AnyObject = msg_send![shape_constraint, enumeratedShapes];
+                    msg_send![shapes, count]
+                } else {
+                    0
+                };
+                let CoremlTensorStorage::Native(native) = &output else {
+                    panic!("native output storage");
+                };
+                let mut guard = native.lock().unwrap();
+                let array = guard.array(&descriptor).unwrap();
+                let feature: *mut AnyObject =
+                    msg_send![class!(MLFeatureValue), featureValueWithMultiArray: array];
+                let allowed: bool = msg_send![description, isAllowedValue: feature];
+                // Inspect the loaded model independently of the production predicate.
+                // Metadata can differ by runtime; an ineligible output must still copy.
+                let eligible =
+                    dtype == 65568 && constraint_type == 2 && shape_count == 1 && allowed;
+                (eligible, dtype, constraint_type, shape_count, allowed)
+            });
         let mut statistics = CoremlTensorStatistics::default();
         for _ in 0..4 {
             input.write(bytemuck::cast_slice(&[-1f32, 2., 3.])).unwrap();
@@ -1024,7 +1030,7 @@ mod tests {
 
     #[test]
     fn native_capacity_preserves_bytes_and_rebuilds_active_views() {
-        autoreleasepool(|| {
+        autoreleasepool(|_| {
             let mut storage = CoremlTensorStorage::new(DataType::Float32, 8, true).unwrap();
             storage.write(bytemuck::cast_slice(&[1.0f32, 2.0])).unwrap();
             let CoremlTensorStorage::Native(native) = &storage else {
@@ -1065,7 +1071,7 @@ mod tests {
 
     #[test]
     fn strided_output_alias_is_gathered_before_destination_is_written() {
-        autoreleasepool(|| {
+        autoreleasepool(|_| {
             let mut destination = NativeTensor::new(DataType::Float32, 16).unwrap();
             destination
                 .write(bytemuck::cast_slice(&[1.0f32, 2.0, 3.0, 4.0]))
@@ -1098,7 +1104,7 @@ mod tests {
 
     #[test]
     fn overlapping_native_outputs_preserve_int32_bits_and_fp16_widths() {
-        autoreleasepool(|| {
+        autoreleasepool(|_| {
             for (dtype, kind, values) in [
                 (
                     DataType::Int32,
