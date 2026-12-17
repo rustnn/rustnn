@@ -454,6 +454,10 @@ Rules and consequences:
 - A `float32` state that is also returned (for example `out = identity(h_out)` after a
   `gruCell`) is stored from a separate copy. Core ML otherwise returns zeros for an `add`
   result that is both a model output and narrowed for `write_state`.
+- A state stored straight from a `concat`, which is how a sliding key/value window is
+  written, passes through a flattening `reshape` and back before `write_state`. Core ML on
+  iOS 18, watchOS 11 and macOS 15 otherwise fails to plan the model for the CPU (error -14,
+  "Failed to build the model execution plan"); the reshapes keep the bits.
 - The paired names are not dispatch bindings any more: `MLGraph::input_descriptors` and
   `output_descriptors` omit them and `dispatch` rejects tensors bound under those names.
 - Every state starts as zeros when the graph is built. `MLGraph::rustnn_reset_state` replaces

@@ -6810,6 +6810,87 @@ impl CoremlMlProgramConverter {
         Self::create_mil_operation(mil_ops::WRITE_STATE, inputs, vec![])
     }
 
+    /// Whether the MIL value `name` is the result of a `concat`, looking through `identity`, which
+    /// Core ML folds away.
+    ///
+    /// This reads the emitted MIL rather than the WebNN operation because Core ML rejects the
+    /// MIL producer, and a WebNN `concat` is not its only source: the `gru` and `lstm` sequence
+    /// lowerings also end in one. It runs once per carried state and scans the block backwards
+    /// from its last operation.
+    fn produced_by_concat(operations: &[MilOperation], name: &str) -> bool {
+        use crate::protos::coreml::mil_spec::argument::binding::Binding;
+        let Some(producer) = operations
+            .iter()
+            .rev()
+            .find(|op| op.outputs.iter().any(|output| output.name == name))
+        else {
+            return false;
+        };
+        match producer.r#type.as_str() {
+            mil_ops::CONCAT => true,
+            mil_ops::IDENTITY => producer
+                .inputs
+                .get("x")
+                .and_then(|argument| argument.arguments.first())
+                .and_then(|binding| match &binding.binding {
+                    Some(Binding::Name(source)) => Some(source.as_str()),
+                    _ => None,
+                })
+                .is_some_and(|source| Self::produced_by_concat(operations, source)),
+            _ => false,
+        }
+    }
+
+    /// Passes a `concat` result through a flattening `reshape` and back before `write_state`
+    /// stores it, and returns the name of the restored value.
+    ///
+    /// On iOS 18, watchOS 11 and macOS 15 Core ML fails to load a model for the CPU when
+    /// `write_state` stores a `concat` result directly ("Failed to build the model execution
+    /// plan", error -14), which is the shape of a sliding key/value window. Any other
+    /// producer loads, and later systems accept the `concat` as well. The two reshapes keep
+    /// the bits and copy nothing on the CPU.
+    fn push_state_concat_guard(
+        block: &mut Block,
+        data_name: String,
+        shape: &[GraphDimension],
+    ) -> String {
+        use crate::protos::coreml::mil_spec::DataType as MilDt;
+        let dims: Vec<u32> = shape.iter().map(|d| d.get_static_or_max_size()).collect();
+        let elements: u32 = dims.iter().product();
+        let flat_name = format!("{data_name}_state_flat");
+        let restored_name = format!("{data_name}_state_value");
+        let mut flatten = HashMap::new();
+        flatten.insert("x".to_string(), Self::create_name_argument(data_name));
+        flatten.insert(
+            "shape".to_string(),
+            Self::create_immediate_int_array(&[elements]),
+        );
+        block.operations.push(Self::create_mil_operation(
+            mil_ops::RESHAPE,
+            flatten,
+            vec![Self::create_named_value_type(
+                flat_name.clone(),
+                MilDt::Float16 as i32,
+                &[GraphDimension::Static(elements)],
+                false,
+            )],
+        ));
+        let mut restore = HashMap::new();
+        restore.insert("x".to_string(), Self::create_name_argument(flat_name));
+        restore.insert("shape".to_string(), Self::create_immediate_int_array(&dims));
+        block.operations.push(Self::create_mil_operation(
+            mil_ops::RESHAPE,
+            restore,
+            vec![Self::create_named_value_type(
+                restored_name.clone(),
+                MilDt::Float16 as i32,
+                shape,
+                false,
+            )],
+        ));
+        restored_name
+    }
+
     /// `StateFeatureType` for the model description: a float16 array of the operand's shape.
     fn create_state_feature_type(
         descriptor: &crate::graph::OperandDescriptor,
@@ -12547,7 +12628,15 @@ impl CoremlMlProgramConverter {
                 // The paired output is stored into the state and leaves the model outputs.
                 use crate::protos::coreml::mil_spec::DataType as MilDt;
                 let data_name = if graph_mil_type == MilDt::Float16 as i32 {
-                    graph_output_name
+                    if Self::produced_by_concat(&main_block.operations, &graph_output_name) {
+                        Self::push_state_concat_guard(
+                            &mut main_block,
+                            graph_output_name,
+                            &operand.descriptor.shape,
+                        )
+                    } else {
+                        graph_output_name
+                    }
                 } else {
                     // Core ML returns zeros for a float32 `add` result that is a model
                     // output and is also narrowed for `write_state` (macOS 26.7 and 27.3,
@@ -15994,6 +16083,125 @@ mod tests {
                 assert_eq!(name(cast, "x"), "next_state_0_state_copy");
             }
         }
+    }
+
+    #[test]
+    fn a_state_shifted_by_concat_is_stored_through_a_reshape() {
+        use crate::converters::coreml_state::CarriedStatePair;
+        use crate::graph::{DataType, GraphInfo, Operand, OperandDescriptor, OperandKind};
+        use crate::protos::coreml::mil_spec::argument::binding::Binding;
+
+        // A sliding window: `next_state_0 = concat(state_0[1..], x)`, `y = next_state_0 * 2`.
+        let operand = |kind, name: &str, shape: &[u32]| Operand {
+            kind,
+            name: Some(name.to_string()),
+            descriptor: OperandDescriptor {
+                data_type: DataType::Float16,
+                shape: s(shape),
+                pending_permutation: vec![],
+            },
+        };
+        let window = |returned_copy: bool| {
+            let mut graph = GraphInfo {
+                operands: vec![
+                    operand(OperandKind::Input, "x", &[1, 1, 1, 2]),
+                    operand(OperandKind::Input, "state_0", &[1, 1, 4, 2]),
+                    operand(OperandKind::Intermediate, "older", &[1, 1, 3, 2]),
+                    operand(OperandKind::Output, "next_state_0", &[1, 1, 4, 2]),
+                    operand(OperandKind::Output, "y", &[1, 1, 4, 2]),
+                ],
+                input_operands: vec![0, 1],
+                output_operands: vec![3, 4],
+                operations: vec![
+                    Operation::Slice {
+                        input: 1,
+                        starts: vec![0, 0, 1, 0],
+                        sizes: [1, 1, 3, 2].map(MLDimension::Static).to_vec(),
+                        options: None,
+                        outputs: vec![2],
+                    },
+                    Operation::Concat {
+                        inputs: vec![2, 0],
+                        axis: 2,
+                        options: None,
+                        outputs: vec![3],
+                    },
+                    Operation::Add {
+                        a: 3,
+                        b: 3,
+                        options: None,
+                        outputs: vec![4],
+                    },
+                ],
+                ..Default::default()
+            };
+            if returned_copy {
+                graph.operations[2] = Operation::Identity {
+                    input: 3,
+                    options: None,
+                    outputs: vec![4],
+                };
+            }
+            graph
+        };
+        let pair = [CarriedStatePair {
+            input: 1,
+            output: 3,
+        }];
+        let name = |op: &crate::protos::coreml::mil_spec::Operation, key: &str| match &op.inputs
+            [key]
+            .arguments[0]
+            .binding
+        {
+            Some(Binding::Name(name)) => name.clone(),
+            other => panic!("{key}: {other:?}"),
+        };
+        for returned_copy in [false, true] {
+            let converted = CoremlMlProgramConverter
+                .convert_with_carried_state(&window(returned_copy), Native, &pair)
+                .unwrap();
+            let model = Model::decode(converted.data.as_slice()).unwrap();
+            let block = &main_function(&model).block_specializations[MIL_OPSET];
+            let write = block
+                .operations
+                .iter()
+                .find(|op| op.r#type == "write_state")
+                .unwrap();
+            let stored = name(write, "data");
+            assert_eq!(
+                stored, "next_state_0_state_value",
+                "returned_copy={returned_copy}"
+            );
+            let restore = block
+                .operations
+                .iter()
+                .find(|op| op.outputs[0].name == stored)
+                .unwrap();
+            assert_eq!(restore.r#type, "reshape");
+            let flatten = block
+                .operations
+                .iter()
+                .find(|op| op.outputs[0].name == name(restore, "x"))
+                .unwrap();
+            assert_eq!(flatten.r#type, "reshape");
+            assert_eq!(name(flatten, "x"), "next_state_0");
+        }
+
+        // A state stored from any other operation is written as it is.
+        let graph = recurrence_graph(DataType::Float16);
+        let converted = CoremlMlProgramConverter
+            .convert_with_carried_state(
+                &graph,
+                Native,
+                &[CarriedStatePair {
+                    input: 1,
+                    output: 2,
+                }],
+            )
+            .unwrap();
+        let model = Model::decode(converted.data.as_slice()).unwrap();
+        let block = &main_function(&model).block_specializations[MIL_OPSET];
+        assert!(block.operations.iter().all(|op| op.r#type != "reshape"));
     }
 
     #[test]
