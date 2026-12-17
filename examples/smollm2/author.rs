@@ -6,8 +6,11 @@
 //! attention mask row of the current position.
 //!
 //! Precision is declared in the graph. Dequantized weights, projections, attention, the MLP
-//! products and the key/value window are float16. The residual stream, the RMSNorm statistics
-//! and the logits are float32, with a `cast` at every boundary.
+//! products and the key/value window use the working precision, [`Precision`]. The residual
+//! stream, the RMSNorm statistics and the logits are float32, with a `cast` at every boundary.
+//! Float16 halves memory traffic where the processor computes in it (Apple silicon, recent
+//! Arm). Most x86 processors convert every float16 element to float32 and back, so there
+//! float32 is the faster working precision. The stored weights are the same either way.
 //!
 //! Weights are quantized here, from the checkpoint's own values:
 //!
@@ -39,8 +42,23 @@ const RMS_EPSILON: f32 = 1e-5;
 const PROJECTION_BLOCK: usize = 32;
 const EMBEDDING_BLOCK: usize = 64;
 
-const H: MLOperandDataType = MLOperandDataType::Float16;
 const F: MLOperandDataType = MLOperandDataType::Float32;
+
+/// Working precision of the weights, the attention and the key/value window.
+#[derive(Clone, Copy, Debug, PartialEq, clap::ValueEnum)]
+pub enum Precision {
+    F16,
+    F32,
+}
+
+impl Precision {
+    fn data_type(self) -> MLOperandDataType {
+        match self {
+            Precision::F16 => MLOperandDataType::Float16,
+            Precision::F32 => MLOperandDataType::Float32,
+        }
+    }
+}
 
 /// Float32 values of one checkpoint tensor. The published checkpoint stores bfloat16.
 pub fn tensor_f32(checkpoint: &safetensors::SafeTensors<'_>, name: &str) -> Result<Vec<f32>> {
@@ -137,9 +155,28 @@ fn descriptor(data_type: MLOperandDataType, shape: &[usize]) -> MLOperandDescrip
     MLOperandDescriptor::new(data_type, shape.iter().map(|&d| d as u64).collect())
 }
 
+/// A constant of the working precision. The values are float16 either way, so both
+/// precisions dequantize to the same weights.
+fn working_constant(
+    builder: &mut MLGraphBuilder<'_, '_>,
+    precision: Precision,
+    shape: &[usize],
+    values: &[half::f16],
+) -> Result<MLOperand> {
+    let descriptor = descriptor(precision.data_type(), shape);
+    Ok(match precision {
+        Precision::F16 => builder.constant_from_slice(&descriptor, values)?,
+        Precision::F32 => {
+            let wide: Vec<f32> = values.iter().map(|v| v.to_f32()).collect();
+            builder.constant_from_slice(&descriptor, &wide)?
+        }
+    })
+}
+
 struct Author<'a, 'b, 'c, 'd> {
     builder: &'a mut MLGraphBuilder<'b, 'c>,
     checkpoint: &'a safetensors::SafeTensors<'d>,
+    precision: Precision,
     zero_point: MLOperand,
     epsilon: MLOperand,
 }
@@ -157,7 +194,7 @@ impl Author<'_, '_, '_, '_> {
         Ok(self.builder.transpose_with_options(x, options)?)
     }
 
-    /// `x @ W^T` for a checkpoint matrix `[rows, columns]`, in float16.
+    /// `x @ W^T` for a checkpoint matrix `[rows, columns]`, in the working precision.
     fn linear(
         &mut self,
         x: MLOperand,
@@ -174,8 +211,8 @@ impl Author<'_, '_, '_, '_> {
             &descriptor(MLOperandDataType::Uint8, &[rows, columns]),
             values,
         )?;
-        let scale = b.constant_from_slice(&descriptor(H, &[rows, blocks, 1]), &scales)?;
-        let centered = b.cast(stored, H)?;
+        let scale = working_constant(b, self.precision, &[rows, blocks, 1], &scales)?;
+        let centered = b.cast(stored, self.precision.data_type())?;
         let centered = b.sub(centered, self.zero_point)?;
         let grouped = b.reshape(centered, dimensions(&[rows, blocks, PROJECTION_BLOCK]))?;
         let scaled = b.mul(grouped, scale)?;
@@ -227,9 +264,11 @@ impl Author<'_, '_, '_, '_> {
 pub fn author(
     builder: &mut MLGraphBuilder<'_, '_>,
     checkpoint: &safetensors::SafeTensors<'_>,
+    precision: Precision,
     window: usize,
     layers: usize,
 ) -> Result<BTreeMap<String, MLOperand>> {
+    let h = precision.data_type();
     ensure!(window >= 2, "the window needs at least two positions");
     ensure!(
         (1..=LAYERS).contains(&layers),
@@ -239,13 +278,11 @@ pub fn author(
     let cos = builder.input("cos", &descriptor(F, &[1, 1, 1, HEAD]))?;
     let sin = builder.input("sin", &descriptor(F, &[1, 1, 1, HEAD]))?;
     let mask = builder.input("mask", &descriptor(F, &[1, 1, 1, window]))?;
-    let cos = builder.cast(cos, H)?;
-    let sin = builder.cast(sin, H)?;
-    let mask = builder.cast(mask, H)?;
-    let attention_scale =
-        builder.constant_from_slice(&descriptor(H, &[]), &[half::f16::from_f32(0.125)])?;
-    let zero_point =
-        builder.constant_from_slice(&descriptor(H, &[]), &[half::f16::from_f32(128.0)])?;
+    let cos = builder.cast(cos, h)?;
+    let sin = builder.cast(sin, h)?;
+    let mask = builder.cast(mask, h)?;
+    let attention_scale = working_constant(builder, precision, &[], &[half::f16::from_f32(0.125)])?;
+    let zero_point = working_constant(builder, precision, &[], &[half::f16::from_f32(128.0)])?;
     let epsilon = builder.constant_from_slice(&descriptor(F, &[]), &[RMS_EPSILON])?;
 
     // Token embedding, also the output head.
@@ -261,8 +298,8 @@ pub fn author(
         &descriptor(MLOperandDataType::Int8, &[VOCABULARY, HIDDEN]),
         &values,
     )?;
-    let scale = builder.constant_from_slice(&descriptor(H, &[VOCABULARY, blocks, 1]), &scales)?;
-    let widened = builder.cast(stored, H)?;
+    let scale = working_constant(builder, precision, &[VOCABULARY, blocks, 1], &scales)?;
+    let widened = builder.cast(stored, h)?;
     let grouped = builder.reshape(widened, dimensions(&[VOCABULARY, blocks, EMBEDDING_BLOCK]))?;
     let scaled = builder.mul(grouped, scale)?;
     let embedding = builder.reshape(scaled, dimensions(&[VOCABULARY, HIDDEN]))?;
@@ -270,6 +307,7 @@ pub fn author(
     let mut a = Author {
         builder,
         checkpoint,
+        precision,
         zero_point,
         epsilon,
     };
@@ -280,7 +318,7 @@ pub fn author(
     for layer in 0..layers {
         let prefix = format!("model.layers.{layer}");
         let normalized = a.rms_norm(residual, &format!("{prefix}.input_layernorm.weight"))?;
-        let normalized = a.builder.cast(normalized, H)?;
+        let normalized = a.builder.cast(normalized, h)?;
 
         let query = a.linear(
             normalized,
@@ -313,7 +351,7 @@ pub fn author(
         let value = a.permute(value, &[0, 2, 1, 3])?;
 
         // Slide the window: drop the oldest position, append this one.
-        let shape = descriptor(H, &[1, KV_HEADS, window, HEAD]);
+        let shape = descriptor(h, &[1, KV_HEADS, window, HEAD]);
         let kept = dimensions(&[1, KV_HEADS, window - 1, HEAD]);
         let (key_name, value_name) = (format!("key_{layer}"), format!("value_{layer}"));
         let past_key = a.builder.input(&key_name, &shape)?;
@@ -352,7 +390,7 @@ pub fn author(
             residual,
             &format!("{prefix}.post_attention_layernorm.weight"),
         )?;
-        let normalized = a.builder.cast(normalized, H)?;
+        let normalized = a.builder.cast(normalized, h)?;
         let gate = a.linear(
             normalized,
             &format!("{prefix}.mlp.gate_proj.weight"),
@@ -370,7 +408,7 @@ pub fn author(
         let activated = a.builder.cast(activated, F)?;
         let up = a.builder.cast(up, F)?;
         let product = a.builder.mul(activated, up)?;
-        let product = a.builder.cast(product, H)?;
+        let product = a.builder.cast(product, h)?;
         let down = a.linear(
             product,
             &format!("{prefix}.mlp.down_proj.weight"),
@@ -382,7 +420,7 @@ pub fn author(
     }
 
     let normalized = a.rms_norm(residual, "model.norm.weight")?;
-    let normalized = a.builder.cast(normalized, H)?;
+    let normalized = a.builder.cast(normalized, h)?;
     let head = a.permute(embedding, &[1, 0])?;
     let logits = a.builder.matmul(normalized, head)?;
     let logits = a.builder.cast(logits, F)?;
@@ -394,6 +432,7 @@ pub fn author(
 pub fn save(
     builder: &mut MLGraphBuilder<'_, '_>,
     checkpoint: &Path,
+    precision: Precision,
     window: usize,
     layers: usize,
     bundle: &Path,
@@ -401,7 +440,7 @@ pub fn save(
     let bytes = std::fs::read(checkpoint.join("model.safetensors"))
         .with_context(|| format!("{}/model.safetensors", checkpoint.display()))?;
     let tensors = safetensors::SafeTensors::deserialize(&bytes)?;
-    let authored = author(builder, &tensors, window, layers)?;
+    let authored = author(builder, &tensors, precision, window, layers)?;
     std::fs::create_dir_all(bundle)?;
     let outputs = authored
         .iter()

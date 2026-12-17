@@ -1,12 +1,15 @@
 # SmolLM2 on Apple devices
 
-`examples/smollm2_coreml.rs` runs `HuggingFaceTB/SmolLM2-135M-Instruct` through `MLContext` on
+`examples/smollm2.rs` runs `HuggingFaceTB/SmolLM2-135M-Instruct` through `MLContext` on
 Core ML, starting from the published checkpoint. This page is the whole path: download, author
 the graph, run it on a Mac, then on an iPhone and an Apple Watch, and compare your receipt with
 the reference runs at the end.
 
 Nothing here needs Python packages, an ONNX export or a prebuilt model. The example reads
 `model.safetensors`, quantizes the weights and records the graph with `MLGraphBuilder`.
+
+The same example runs on the other backends; [SmolLM2 on any backend](smollm2.md) covers
+conversations, ONNX Runtime on Linux and how the code is laid out.
 
 ## What the example builds
 
@@ -24,7 +27,7 @@ position, and returns the logits.
   default) or bound as tensors (`--carry tensors`); see
   [Carrying recurrent state inside the model](../integration/coreml.md#carrying-recurrent-state-inside-the-model).
 
-`examples/smollm2_coreml/author.rs` has the graph and the quantization recipe, with unit tests.
+`examples/smollm2/author.rs` has the graph and the quantization recipe, with unit tests.
 
 ## 1. Get the checkpoint
 
@@ -43,7 +46,7 @@ shasum -a 256 model.safetensors
 ```bash
 cargo run --release --no-default-features \
   --features native-examples,coreml-runtime,coreml-export,dynamic-inputs \
-  --example smollm2_coreml -- --checkpoint smollm2 --bundle smollm2-bundle
+  --example smollm2 -- --checkpoint smollm2 --bundle smollm2-bundle
 ```
 
 `--checkpoint` authors `smollm2-bundle/model.webnn`, `model.safetensors` (142 MB) and a copy of
@@ -62,12 +65,12 @@ receipt is printed as JSON and, with `--receipt FILE`, written to a file:
 To compare with the reference runs, use the fixed prompt and plain greedy decoding:
 
 ```bash
-... --example smollm2_coreml -- --bundle smollm2-bundle \
+... --example smollm2 -- --bundle smollm2-bundle \
   --prompt-ids 1,9690,198,2683,359,253,5356,29,11181,351,4226 \
   --repetition-penalty 1.0 --ignore-end-of-turn --max-new-tokens 64
 ```
 
-Other switches: `--carry state|tensors`, `--units cpu|gpu|npu`, `--route auto|native|export`,
+Other switches: `--carry auto|state|tensors`, `--device cpu|gpu|npu`, `--route auto|native|export`,
 `--cache DIR` (compiled-bundle cache), `--window N` and `--layers N` (authoring only),
 `--prompt TEXT`, `--repetition-penalty`. `--help` lists them.
 
@@ -82,10 +85,10 @@ profile that covers your bundle identifier and device.
 rustup target add aarch64-apple-ios
 IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo build --release --target aarch64-apple-ios \
   --no-default-features --features native-examples,coreml-runtime,coreml-export,dynamic-inputs \
-  --example smollm2_coreml_device
+  --example smollm2_device
 
 python3 scripts/apple_device_app.py package --platform ios \
-  --library target/aarch64-apple-ios/release/examples/libsmollm2_coreml_device.a \
+  --library target/aarch64-apple-ios/release/examples/libsmollm2_device.a \
   --data smollm2-bundle --bundle-id com.example.smollm2 \
   --team TEAMID --identity "Apple Development: Your Name (XXXXXXXXXX)" \
   --profile your.mobileprovision --out build/ios
@@ -108,7 +111,7 @@ rustup target add aarch64-apple-watchos
 WATCHOS_DEPLOYMENT_TARGET=11.0 CFLAGS_aarch64_apple_watchos=-DCFG_TARGET_OS_ios \
   cargo build --release --target aarch64-apple-watchos \
   --no-default-features --features native-examples,coreml-runtime,coreml-export,dynamic-inputs \
-  --example smollm2_coreml_device
+  --example smollm2_device
 ```
 
 - `CFLAGS_aarch64_apple_watchos=-DCFG_TARGET_OS_ios` is for the `psm` crate, a dependency of
@@ -171,4 +174,4 @@ What to expect when your numbers differ:
   replies after the first tokens. Both are coherent. Float16 kernels differ between
   processors, and a penalized near-tie can go either way; the fixed prompt above agrees on
   every device listed.
-- GPU and Neural Engine requests (`--units gpu|npu`) are accepted but were not measured here.
+- GPU and Neural Engine requests (`--device gpu|npu`) are accepted but were not measured here.
