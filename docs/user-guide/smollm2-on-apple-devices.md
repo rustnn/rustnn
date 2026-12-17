@@ -2,7 +2,7 @@
 
 `examples/smollm2_coreml.rs` runs `HuggingFaceTB/SmolLM2-135M-Instruct` through `MLContext` on
 Core ML, starting from the published checkpoint. This page is the whole path: download, author
-the graph, run it on a Mac, then on an iPhone and an Apple Watch, and compare your receipt with
+the graph, run it on a Mac, then on an iPhone, an Apple Watch and an Apple TV, and compare your receipt with
 the reference runs at the end.
 
 Nothing here needs Python packages, an ONNX export or a prebuilt model. The example reads
@@ -117,8 +117,17 @@ WATCHOS_DEPLOYMENT_TARGET=11.0 CFLAGS_aarch64_apple_watchos=-DCFG_TARGET_OS_ios 
 - `coreml-export` is required: watchOS has no model compiler, so the bundle is written by the
   pure-Rust exporter ([Compile routes](../integration/coreml.md#compile-routes)).
 - `aarch64-apple-watchos` is the arm64 slice, which the Apple Watch Series 10 on watchOS 27.2
-  runs. Older watches such as the Apple Watch SE 2nd generation are `arm64_32-apple-watchos`,
-  a tier 3 target that needs `-Zbuild-std` and was not tried with this example.
+  runs. Older watches such as the Apple Watch SE 2nd generation run `arm64_32-apple-watchos`,
+  a tier 3 target without a prebuilt standard library. Build it with a nightly toolchain and
+  package it with `--platform watchos-arm64_32`:
+
+  ```bash
+  rustup component add rust-src --toolchain nightly
+  WATCHOS_DEPLOYMENT_TARGET=11.0 CFLAGS_arm64_32_apple_watchos=-DCFG_TARGET_OS_ios \
+    cargo +nightly build -Zbuild-std=std,panic_abort --release --target arm64_32-apple-watchos \
+    --no-default-features --features native-examples,coreml-runtime,coreml-export,dynamic-inputs \
+    --example smollm2_coreml_device
+  ```
 - watchOS suspends an app whose screen is asleep. Keep the watch awake during a run, or
   ignore the timing.
 
@@ -144,10 +153,30 @@ A two-layer cut of the model (`--layers 2` when authoring) runs on the watch end
 returns the Mac's tokens, which shows the build, the export route and the state carry work
 there.
 
+## 5. Run it on an Apple TV
+
+tvOS is also a tier 3 target, built the same way as the arm64_32 watch:
+
+```bash
+rustup component add rust-src --toolchain nightly
+TVOS_DEPLOYMENT_TARGET=18.0 CFLAGS_aarch64_apple_tvos=-DCFG_TARGET_OS_ios \
+  cargo +nightly build -Zbuild-std=std,panic_abort --release --target aarch64-apple-tvos \
+  --no-default-features --features native-examples,coreml-runtime,coreml-export,dynamic-inputs \
+  --example smollm2_coreml_device
+
+python3 scripts/apple_device_app.py package --platform tvos \
+  --library target/aarch64-apple-tvos/release/examples/libsmollm2_coreml_device.a \
+  --data smollm2-bundle --bundle-id com.example.smollm2 \
+  --team TEAMID --identity "Apple Development: Your Name (XXXXXXXXXX)" \
+  --profile your-tvos.mobileprovision --out build/tvos
+```
+
+`run` is the same as for the iPhone. The provisioning profile must be a tvOS profile.
+
 ## Reference runs
 
-2026-11-17, CPU, the fixed prompt above, 64 greedy tokens, one run per row unless a range is
-given. Rates move with thermal state; the token hash is what should match.
+2026-11-17 (Apple TV and Apple Watch SE rows 2026-12-14), CPU, the fixed prompt above, 64
+greedy tokens, one run per row unless a range is given. Rates move with thermal state; the token hash is what should match.
 
 | Device | Carry, route | Build | Rate | Peak resident | Token hash |
 |---|---|---|---|---|---|
@@ -161,6 +190,9 @@ given. Rates move with thermal state; the token hash is what should match.
 | | tensors, auto | 9.9 s | 19 tok/s | 841 MiB | `2db53a2d95685f0b` |
 | | state, auto (2026-12-14) | 4.0 s | 23 tok/s | 835 MiB | `2db53a2d95685f0b` |
 | Apple Watch Series 10, watchOS 27.2 | state, auto, `--layers 2`, 16 tokens | 0.7 s | not timed | 215 MiB | `deb9a7079c2fa62e`, as on the Mac |
+| Apple TV 4K 1st gen (A10X), tvOS 26.6 | state, auto | 8.4 s | 16 tok/s | 736 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 18.7 s | 11 tok/s | 555 MiB | `2db53a2d95685f0b` |
+| Apple Watch SE 2nd gen (arm64_32), watchOS 11.6.2 | tensors, auto, `--layers 2`, 16 tokens | 61.8 s | 9.9 tok/s | 299 MiB | `deb9a7079c2fa62e`, as on the Mac |
 
 What to expect when your numbers differ:
 
