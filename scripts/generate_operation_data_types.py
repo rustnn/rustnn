@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract per-operand allowed data type rules from WebNN Bikeshed tensor tables.
+"""Extract per-operand allowed data type and rank rules from WebNN Bikeshed tensor tables.
 
 Uses only the Python standard library. Unknown table syntax is an error rather
 than silently producing incomplete validation metadata.
@@ -8,10 +8,10 @@ than silently producing incomplete validation metadata.
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = re.compile(r"\{\{([^{}]+)\}\}")
@@ -51,10 +51,33 @@ def parse_rule(text: str) -> tuple[str, tuple[str, ...]]:
     raise ValueError(f"Unknown allowed data types: {text!r}")
 
 
-def parse_spec(source: str) -> dict[str, dict[str, tuple[str, tuple[str, ...]]]]:
-    """Read allowed (not required) types from every tensor-limits table."""
+def parse_rank_rule(text: str) -> tuple[str, tuple]:
+    """Read exact ranks, inclusive ranges, and actual-rank relationships."""
+    text = text.strip()
+    same = re.fullmatch(
+        r"\[=/same rank as\|same as=\]\s*(\{\{[^{}]+\}\}(?:'s \[=list/items=\])?)", text
+    )
+    if same:
+        return "SameAs", (operand_name(same[1]),)
+    if text == "[=/any rank|N=]":
+        return "Range", (0, None)
+    if re.fullmatch(r"[0-9]+", text):
+        return "Range", (int(text), int(text))
+    interval = re.fullmatch(r"([0-9]+) to ([0-9]+|\[=/any rank\|N=\])", text)
+    if interval:
+        minimum = int(interval[1])
+        maximum = int(interval[2]) if interval[2].isdigit() else None
+        if maximum is None or minimum <= maximum:
+            return "Range", (minimum, maximum)
+    raise ValueError(f"Unknown allowed ranks: {text!r}")
+
+
+def parse_spec(source: str) -> dict[str, dict[str, tuple[tuple, tuple]]]:
+    """Read allowed (not required) types and ranks from every tensor-limits table."""
     operations = {}
-    for attributes, body in re.findall(r"<table\b([^>]*)>(.*?)</table>", source, re.S):
+    for attributes, body in re.findall(
+        r"<table\b([^>]*)>(.*?)</table>", source, re.DOTALL
+    ):
         if not re.search(r"\bid\s*=\s*['\"]?tensor-limits-", attributes):
             continue
         link_for = re.search(r'\blink-for="([^"]+)"', attributes)
@@ -62,16 +85,23 @@ def parse_spec(source: str) -> dict[str, dict[str, tuple[str, tuple[str, ...]]]]
         if not names:
             raise ValueError(f"No operation names in tensor table: {attributes}")
         # HTML allows an omitted </tr> before the next row (used by prelu).
-        rows = re.findall(r"<tr\b[^>]*>(.*?)(?=</tr>|<tr\b|</table>|\Z)", body, re.S)
+        rows = re.findall(
+            r"<tr\b[^>]*>(.*?)(?=</tr>|<tr\b|</table>|\Z)", body, re.DOTALL
+        )
         if not rows:
             raise ValueError(f"Empty tensor table: {attributes}")
-        headers = re.findall(r"<th\b[^>]*>(.*?)</th>", rows[0], re.S)
-        if headers.count("[=/allowed data types=]") != 1 or headers[0] != "operand":
+        headers = re.findall(r"<th\b[^>]*>(.*?)</th>", rows[0], re.DOTALL)
+        if (
+            headers.count("[=/allowed data types=]") != 1
+            or headers.count("[=/allowed ranks=]") != 1
+            or headers[0] != "operand"
+        ):
             raise ValueError(f"Unknown tensor table header: {attributes}")
         column = headers.index("[=/allowed data types=]")
+        rank_column = headers.index("[=/allowed ranks=]")
         operands = {}
         for row in rows[1:]:
-            cells = re.findall(r"<td\b([^>]*)>(.*?)</td>", row, re.S)
+            cells = re.findall(r"<td\b([^>]*)>(.*?)</td>", row, re.DOTALL)
             if len(cells) != len(headers) or any(
                 re.search(r"\b(?:rowspan|colspan)\b", attrs) for attrs, _ in cells
             ):
@@ -79,12 +109,16 @@ def parse_spec(source: str) -> dict[str, dict[str, tuple[str, tuple[str, ...]]]]
             name = operand_name(cells[0][1])
             if name in operands:
                 raise ValueError(f"Duplicate operand: {name}")
-            operands[name] = parse_rule(cells[column][1])
+            operands[name] = (
+                parse_rule(cells[column][1]),
+                parse_rank_rule(cells[rank_column][1]),
+            )
         if not operands:
             raise ValueError(f"Empty tensor table: {attributes}")
-        for name, (kind, values) in operands.items():
-            if kind == "SameAs" and values[0] not in operands:
-                raise ValueError(f"Unknown same-type operand for {name}: {values[0]}")
+        for name, rules in operands.items():
+            for kind, values in rules:
+                if kind == "SameAs" and values[0] not in operands:
+                    raise ValueError(f"Unknown referenced operand for {name}: {values[0]}")
         for name in names:
             if name in operations:
                 raise ValueError(f"Duplicate operation: {name}")
@@ -94,8 +128,10 @@ def parse_spec(source: str) -> dict[str, dict[str, tuple[str, tuple[str, ...]]]]
     # Read declarations independently of table IDs and link-for attributes so
     # changes to either cannot silently remove operations from the metadata.
     idl_operations = set()
-    for body in re.findall(r"\binterface\s+MLGraphBuilder\s*\{(.*?)\};", source, re.S):
-        body = re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.S)
+    for body in re.findall(
+        r"\binterface\s+MLGraphBuilder\s*\{(.*?)\};", source, re.DOTALL
+    ):
+        body = re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.DOTALL)
         idl_operations.update(
             re.findall(
                 r"\b(?:MLOperand|sequence\s*<\s*MLOperand\s*>)\s+(\w+)\s*\(", body
@@ -116,10 +152,10 @@ def parse_spec(source: str) -> dict[str, dict[str, tuple[str, tuple[str, ...]]]]
 def operand_data_type_variants() -> dict[str, str]:
     """Map spec spellings to variants implemented by MLOperandDataType."""
     source = (ROOT / "src/operator_enums.rs").read_text(encoding="utf-8")
-    enum = re.search(r"pub enum MLOperandDataType\s*\{(.*?)\n\}", source, re.S)
+    enum = re.search(r"pub enum MLOperandDataType\s*\{(.*?)\n\}", source, re.DOTALL)
     if not enum:
         raise ValueError("Cannot find MLOperandDataType in src/operator_enums.rs")
-    variants = re.findall(r"^\s*([A-Za-z][A-Za-z0-9]*)\s*,", enum[1], re.M)
+    variants = re.findall(r"^\s*([A-Za-z][A-Za-z0-9]*)\s*,", enum[1], re.MULTILINE)
     if not variants:
         raise ValueError("MLOperandDataType has no variants")
 
@@ -164,17 +200,19 @@ def generate(source: str) -> str:
     """Render deterministic Rust metadata, including the input content hash."""
     operations = parse_spec(source)
     variants = operand_data_type_variants()
-    spec_enum = re.search(r"\benum\s+MLOperandDataType\s*\{(.*?)\};", source, re.S)
+    spec_enum = re.search(r"\benum\s+MLOperandDataType\s*\{(.*?)\};", source, re.DOTALL)
     if not spec_enum:
         raise ValueError("Cannot find MLOperandDataType in specification IDL")
     spec_types = re.findall(r'"([a-z0-9]+)"', spec_enum[1])
     if not spec_types or len(set(spec_types)) != len(spec_types):
-        raise ValueError("Empty or duplicate MLOperandDataType values in specification IDL")
+        raise ValueError(
+            "Empty or duplicate MLOperandDataType values in specification IDL"
+        )
     lines = [
-        "//! WebNN per-operand allowed data types, generated by `make generate-operation-data-types`.",
+        "//! WebNN per-operand allowed data types and ranks, generated by `make generate-operation-data-types`.",
         "//!",
         "//! Source: <https://github.com/webmachinelearning/webnn/blob/main/index.bs>.",
-        "//! These are specification rules, not backend capabilities or runtime validation.",
+        "//! These specification rules drive validation independently of backend capabilities.",
         "//! Explicit lists contain only types represented by [`MLOperandDataType`].",
         "//! Spec types absent from that enum are recorded in comments beside each list.",
         f"// Source SHA-256: {hashlib.sha256(source.encode()).hexdigest()}",
@@ -193,10 +231,12 @@ def generate(source: str) -> str:
             "",
         ]
     )
-    lines.extend([
-        "/// Every WebNN standard data type represented by rustnn.",
-        "pub const ALL_SPEC_DATA_TYPES: &[MLOperandDataType] = &[",
-    ])
+    lines.extend(
+        [
+            "/// Every WebNN standard data type represented by rustnn.",
+            "pub const ALL_SPEC_DATA_TYPES: &[MLOperandDataType] = &[",
+        ]
+    )
     for name in spec_types:
         if name in variants:
             lines.append(f"    MLOperandDataType::{variants[name]},")
@@ -230,7 +270,21 @@ def generate(source: str) -> str:
             "    SameAs(OperandName),",
             "}",
             "",
-            "/// Allowed types for a positional input, option member, or output.",
+            "/// The specification's allowed ranks for one operand.",
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]",
+            "pub enum AllowedRanks {",
+            "    /// Inclusive bounds; `None` means no upper bound, including future ranks.",
+            "    Range {",
+            "        /// Minimum allowed rank (zero permits scalars).",
+            "        min: usize,",
+            "        /// Maximum allowed rank, or no upper bound.",
+            "        max: Option<usize>,",
+            "    },",
+            "    /// Must have the same actual rank as every item of the named operand.",
+            "    SameAs(OperandName),",
+            "}",
+            "",
+            "/// Allowed types and ranks for a positional input, option member, or output.",
             "#[derive(Debug, Clone, Copy, PartialEq, Eq)]",
             "pub struct OperandDataTypes {",
             "    /// WebNN operation identifier.",
@@ -241,6 +295,8 @@ def generate(source: str) -> str:
             "    pub operand: OperandName,",
             "    /// Allowed type rule, distinct from the specification's required types.",
             "    pub allowed: AllowedDataTypes,",
+            "    /// Allowed rank rule, distinct from the specification's required ranks.",
+            "    pub allowed_ranks: AllowedRanks,",
             "}",
             "",
             "/// Per-operand rules sorted by operation and operand name.",
@@ -248,7 +304,12 @@ def generate(source: str) -> str:
         ]
     )
     for operation, operands in sorted(operations.items()):
-        for operand, (kind, values) in sorted(operands.items()):
+        for operand, ((kind, values), (rank_kind, ranks)) in sorted(operands.items()):
+            if rank_kind == "SameAs":
+                rank_rule = f"AllowedRanks::SameAs(OperandName::{name_variant(ranks[0])})"
+            else:
+                maximum = "None" if ranks[1] is None else f"Some({ranks[1]})"
+                rank_rule = f"AllowedRanks::Range {{ min: {ranks[0]}, max: {maximum} }}"
             rule = f"AllowedDataTypes::{kind}"
             if kind == "SameAs":
                 rule += f"(OperandName::{name_variant(values[0])})"
@@ -282,6 +343,7 @@ def generate(source: str) -> str:
             lines.extend(
                 [
                     f"        allowed: {rule},",
+                    f"        allowed_ranks: {rank_rule},",
                     "    },",
                 ]
             )

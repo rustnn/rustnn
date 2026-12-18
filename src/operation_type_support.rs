@@ -1,15 +1,80 @@
-//! Specification operand type validation over generated WebNN rules.
+//! Specification operand type and rank validation over generated WebNN rules.
 //!
 //! Checks explicit type domains and actual `SameAs` relationships, independently
-//! of backend capabilities. Context options can bypass these checks with warnings.
+//! of backend capabilities. Context options can bypass type checks with warnings.
+//! Rank checks run separately during graph recording and cannot be bypassed.
+//! Inputs are checked before shape inference; the second pass checks only inferred
+//! outputs against the same generated rules.
 
 use crate::error::AllowedDataTypesError;
 use crate::graph::{GraphInfo, OperandDescriptor};
 use crate::operation_data_types::{
-    ALL_SPEC_DATA_TYPES, AllowedDataTypes, OPERATION_DATA_TYPES, OperandName, OperationName,
+    ALL_SPEC_DATA_TYPES, AllowedDataTypes, AllowedRanks, OPERATION_DATA_TYPES, OperandName,
+    OperationName,
 };
 use crate::operator_enums::MLOperandDataType;
 use crate::operators::Operation;
+
+/// Validate input ranks with `None`, or only prospective output ranks with `Some`.
+/// Input ranks remain available for output `SameAs` rules in the second pass.
+pub(crate) fn check_allowed_ranks(
+    operation: &Operation,
+    graph: &GraphInfo,
+    outputs: Option<&[OperandDescriptor]>,
+) -> Result<(), crate::error::GraphBuilderError> {
+    let Some(operation_name) = spec_operation_name(operation) else {
+        return Ok(());
+    };
+    let mut ranks = Vec::new();
+    for (operand_name, id) in named_input_operands(operation) {
+        let operand =
+            graph
+                .operands
+                .get(id as usize)
+                .ok_or(AllowedDataTypesError::MissingOperand {
+                    operation_name,
+                    operand_name,
+                    operand_id: id,
+                })?;
+        ranks.push((operand_name, operand.descriptor.shape.len()));
+    }
+    let checked_start = if outputs.is_some() { ranks.len() } else { 0 };
+    ranks.extend(
+        outputs
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(index, output)| (output_name(operation, index), output.shape.len())),
+    );
+    for &(operand_name, used_rank) in &ranks[checked_start..] {
+        let rule = OPERATION_DATA_TYPES
+            .iter()
+            .find(|rule| rule.operation == operation_name && rule.operand == operand_name)
+            .expect("operation operand has generated rank rules");
+        let check = |min_rank, max_rank: Option<usize>| {
+            if used_rank < min_rank || max_rank.is_some_and(|max| used_rank > max) {
+                Err(crate::error::AllowedRanksError {
+                    operation_name,
+                    operand_name,
+                    min_rank,
+                    max_rank,
+                    used_rank,
+                })
+            } else {
+                Ok(())
+            }
+        };
+        match rule.allowed_ranks {
+            AllowedRanks::Range { min, max } => check(min, max)?,
+            AllowedRanks::SameAs(reference) => {
+                for &(_, rank) in ranks.iter().filter(|(name, _)| *name == reference) {
+                    check(rank, Some(rank))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Allowed types for an operation and operand, evaluated in const contexts too.
 ///
@@ -599,4 +664,110 @@ pub(crate) fn named_input_operands(operation: &Operation) -> Vec<(OperandName, u
         _ => {}
     }
     operands
+}
+
+#[cfg(test)]
+mod rank_tests {
+    use super::*;
+    use crate::error::{AllowedRanksError, GraphBuilderError};
+    use crate::graph::{Dimension, DynamicDimension, Operand, OperandKind};
+
+    fn descriptor(rank: usize) -> OperandDescriptor {
+        OperandDescriptor {
+            data_type: MLOperandDataType::Float32,
+            shape: vec![Dimension::Static(2); rank],
+            pending_permutation: vec![],
+        }
+    }
+
+    fn graph(ranks: &[usize]) -> GraphInfo {
+        GraphInfo {
+            operands: ranks
+                .iter()
+                .map(|rank| Operand {
+                    kind: OperandKind::Input,
+                    descriptor: descriptor(*rank),
+                    name: None,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn same_rank_outputs_compare_every_sequence_item() {
+        let operation = Operation::Concat {
+            inputs: vec![0, 1],
+            axis: 0,
+            options: None,
+            outputs: vec![2],
+        };
+        assert!(check_allowed_ranks(&operation, &graph(&[2, 2]), Some(&[descriptor(2)])).is_ok());
+        assert!(matches!(
+            check_allowed_ranks(&operation, &graph(&[2, 3]), Some(&[descriptor(2)])),
+            Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
+                operand_name: OperandName::Output,
+                min_rank: 3,
+                max_rank: Some(3),
+                used_rank: 2,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            check_allowed_ranks(&operation, &graph(&[0, 0]), None),
+            Err(GraphBuilderError::AllowedRanks(_))
+        ));
+    }
+
+    #[test]
+    fn prospective_outputs_are_checked_instead_of_graph_output_ids() {
+        let operation = Operation::Relu {
+            input: 0,
+            options: None,
+            outputs: vec![1],
+        };
+        // Prospective IDs can already be occupied when replaying an imported graph.
+        assert!(check_allowed_ranks(&operation, &graph(&[1, 3]), Some(&[descriptor(1)])).is_ok());
+        assert!(matches!(
+            check_allowed_ranks(&operation, &graph(&[1, 1]), Some(&[descriptor(2)])),
+            Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
+                operand_name: OperandName::Output,
+                min_rank: 1,
+                max_rank: Some(1),
+                used_rank: 2,
+                ..
+            }))
+        ));
+        let operation = Operation::Matmul {
+            a: 0,
+            b: 1,
+            options: None,
+            outputs: vec![2],
+        };
+        assert!(matches!(
+            check_allowed_ranks(&operation, &graph(&[2, 2]), Some(&[descriptor(1)])),
+            Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
+                operand_name: OperandName::Output,
+                min_rank: 2,
+                used_rank: 1,
+                ..
+            }))
+        ));
+    }
+
+    #[test]
+    fn dynamic_dimensions_count_towards_rank_without_resolving_sizes() {
+        let operation = Operation::Softmax {
+            input: 0,
+            axis: 0,
+            options: None,
+            outputs: vec![1],
+        };
+        let mut graph = graph(&[1]);
+        graph.operands[0].descriptor.shape[0] = Dimension::Dynamic(DynamicDimension {
+            name: "batch".into(),
+            max_size: 8,
+        });
+        assert!(check_allowed_ranks(&operation, &graph, Some(&[descriptor(1)])).is_ok());
+    }
 }

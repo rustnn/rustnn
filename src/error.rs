@@ -23,6 +23,26 @@ use thiserror::Error;
 /// Result of the WebNN API (`MLContext`, `MLGraphBuilder::build`, dispatch).
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// An operand rank is outside the generated specification bounds.
+///
+/// For a `SameAs` rule both bounds equal the referenced operand's actual rank.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error(
+    "{operation_name}.{operand_name} allows ranks {min_rank}..={max_rank:?} (None means unbounded), but uses rank {used_rank}"
+)]
+pub struct AllowedRanksError {
+    /// Operation identifier from the generated table.
+    pub operation_name: crate::operation_data_types::OperationName,
+    /// Input, option member, or output identifier.
+    pub operand_name: crate::operation_data_types::OperandName,
+    /// Inclusive minimum rank.
+    pub min_rank: usize,
+    /// Inclusive maximum rank, or no upper bound.
+    pub max_rank: Option<usize>,
+    /// Actual operand rank, counting dynamic dimensions too.
+    pub used_rank: usize,
+}
+
 /// An operation operand violates the generated allowed data type rules.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum AllowedDataTypesError {
@@ -154,6 +174,9 @@ pub enum ShapeInferenceError {
 #[derive(Debug, Error)]
 #[allow(missing_docs)]
 pub enum GraphBuilderError {
+    /// Operand rank validation failed while recording an operation.
+    #[error(transparent)]
+    AllowedRanks(#[from] AllowedRanksError),
     /// Operand type validation failed while recording an operation.
     #[error(transparent)]
     AllowedDataTypes(#[from] AllowedDataTypesError),

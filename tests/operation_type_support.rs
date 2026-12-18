@@ -345,3 +345,142 @@ fn context_option_controls_recording_without_bypassing_shape_validation() {
         );
     }
 }
+
+#[test]
+fn recording_enforces_rank_bounds_even_with_type_bypass() {
+    use rustnn::error::{AllowedRanksError, GraphBuilderError};
+    use rustnn::mlcontext::{
+        MLContextOptions, MLGraphBuilder, MLOperandDescriptor, MLPowerPreference,
+    };
+    use rustnn::operator_options::MLGemmOptions;
+
+    for bypass in [false, true] {
+        let options = MLContextOptions::new(MLPowerPreference::Default, false)
+            .with_rustnn_bypass_allowed_data_types_checks(bypass);
+        let mut builder = MLGraphBuilder::new_uncompiled_with_options(&options);
+        let mut input = |name, shape| {
+            builder
+                .input(
+                    name,
+                    &MLOperandDescriptor::new(MLOperandDataType::Float32, shape),
+                )
+                .unwrap()
+        };
+        let scalar = input("scalar", vec![]);
+        let vector = input("vector", vec![2]);
+        let matrix = input("matrix", vec![2, 2]);
+        let cube = input("cube", vec![2, 2, 2]);
+        assert!(builder.relu(scalar).is_ok());
+        assert!(matches!(
+            builder.gather_nd(matrix, scalar),
+            Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
+                operation_name: OperationName::GatherND,
+                operand_name: OperandName::Indices,
+                min_rank: 1,
+                used_rank: 0,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            builder.softmax(scalar, 0),
+            Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
+                operation_name: OperationName::Softmax,
+                operand_name: OperandName::Input,
+                min_rank: 1,
+                max_rank: None,
+                used_rank: 0
+            }))
+        ));
+        assert!(matches!(
+            builder.gemm(vector, matrix),
+            Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
+                operand_name: OperandName::A,
+                min_rank: 2,
+                max_rank: Some(2),
+                used_rank: 1,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            builder.gemm_with_options(
+                matrix,
+                matrix,
+                MLGemmOptions {
+                    c: Some(cube.into()),
+                    ..Default::default()
+                }
+            ),
+            Err(GraphBuilderError::AllowedRanks(AllowedRanksError {
+                operand_name: OperandName::C,
+                min_rank: 0,
+                max_rank: Some(2),
+                used_rank: 3,
+                ..
+            }))
+        ));
+        assert!(
+            builder
+                .gemm_with_options(
+                    matrix,
+                    matrix,
+                    MLGemmOptions {
+                        c: Some(scalar.into()),
+                        ..Default::default()
+                    }
+                )
+                .is_ok()
+        );
+        assert!(builder.softmax(vector, 0).is_ok());
+    }
+}
+
+#[test]
+fn rank_failure_does_not_record_an_operation_or_output() {
+    use rustnn::mlcontext::{MLGraphBuilder, MLNamedOperands, MLOperandDescriptor};
+    let mut builder = MLGraphBuilder::new_uncompiled();
+    let x = builder
+        .input(
+            "x",
+            &MLOperandDescriptor::new(MLOperandDataType::Float32, vec![]),
+        )
+        .unwrap();
+    assert!(matches!(
+        builder.softmax(x, 0),
+        Err(rustnn::error::GraphBuilderError::AllowedRanks(_))
+    ));
+    let y = builder.relu(x).unwrap();
+    let graph = builder
+        .finish_graph_info(&MLNamedOperands::from([("y", y)]))
+        .unwrap();
+    assert_eq!(graph.operations.len(), 1);
+    assert_eq!(graph.operands.len(), 2);
+}
+
+#[test]
+fn imported_graphs_enforce_rank_rules_even_with_type_bypass() {
+    use rustnn::mlcontext::{
+        MLContextOptions, MLGraphBuilder, MLNamedOperands, MLOperandDescriptor, MLPowerPreference,
+    };
+    use rustnn::webnn_json::{from_graph_json_owned_with_options, to_graph_json};
+    let mut builder = MLGraphBuilder::new_uncompiled();
+    let a = builder
+        .input(
+            "a",
+            &MLOperandDescriptor::new(MLOperandDataType::Float32, vec![2, 2]),
+        )
+        .unwrap();
+    let output = builder.gemm(a, a).unwrap();
+    let mut graph = builder
+        .finish_graph_info(&MLNamedOperands::from([("output", output)]))
+        .unwrap();
+    let valid_json = to_graph_json(&graph, false).unwrap();
+    graph.operands[0].descriptor.shape.pop();
+    let invalid_json = to_graph_json(&graph, false).unwrap();
+    for bypass in [false, true] {
+        let options = MLContextOptions::new(MLPowerPreference::Default, false)
+            .with_rustnn_bypass_allowed_data_types_checks(bypass);
+        assert!(from_graph_json_owned_with_options(valid_json.clone(), &options).is_ok());
+        let error = from_graph_json_owned_with_options(invalid_json.clone(), &options).unwrap_err();
+        assert!(error.to_string().contains("gemm.a allows ranks"), "{error}");
+    }
+}
