@@ -21,6 +21,8 @@ use crate::mlcontext::{self, RustNNOptions};
 #[cfg(feature = "burn-cpu-runtime")]
 pub(crate) mod burn;
 pub mod caching;
+#[cfg(any(feature = "onnx-runtime", feature = "burn-cpu-runtime", test))]
+pub(crate) mod tensors;
 
 #[cfg(feature = "coreml-runtime")]
 pub mod coreml;

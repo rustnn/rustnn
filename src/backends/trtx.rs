@@ -31,12 +31,7 @@ use trtx::Refitter;
 use trtx::host_memory::HostMemory;
 
 use crate::GraphInfo;
-use crate::backends::caching::CacheResult;
-#[cfg(not(feature = "zstd-cache-compression"))]
-use crate::backends::caching::DefaultCache as TrtxCache;
-use crate::backends::caching::PersistentCache;
-#[cfg(feature = "zstd-cache-compression")]
-use crate::backends::caching::ZstdCompressedFileCache as TrtxCache;
+use crate::backends::caching::{ArtifactCache, CacheResult, PersistentCache};
 use crate::converters::TrtxConverter;
 use crate::converters::trtx_logger as LOGGER;
 use crate::error::Error;
@@ -450,9 +445,11 @@ impl std::fmt::Debug for TrtxBuilder<'_> {
 
 const SOURCE_HASH: &str = include_str!(concat!(env!("OUT_DIR"), "/source_hash.txt"));
 
-static ENGINE_CACHE: LazyLock<CacheResult<TrtxCache>> = LazyLock::new(|| TrtxCache::new("trtx"));
+static ENGINE_CACHE: LazyLock<CacheResult<ArtifactCache>> =
+    LazyLock::new(|| ArtifactCache::new("trtx"));
 #[cfg(not(feature = "trtx-enterprise"))]
-static JIT_CACHE: LazyLock<CacheResult<TrtxCache>> = LazyLock::new(|| TrtxCache::new("trtx-jit"));
+static JIT_CACHE: LazyLock<CacheResult<ArtifactCache>> =
+    LazyLock::new(|| ArtifactCache::new("trtx-jit"));
 
 #[cfg(not(feature = "trtx-enterprise"))]
 static TRTX_RUNTIME_CACHE: LazyLock<Mutex<HashMap<String, Arc<trtx::RuntimeCache>>>> =
