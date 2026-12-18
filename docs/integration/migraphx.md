@@ -163,6 +163,12 @@ latency here (14.3 ms with `Extended`).
   the reference run above it lowers the decode rate from 337 to 237 tok/s in float16 and from
   183 to 158 tok/s in float32, and a build takes 50 s instead of 13 to 17 s. MIGraphX 2.14
   (ROCm 7.1) was bit-reproducible as it is.
+- With MIGraphX 2.19, `argMin` and `argMax` occasionally return index 0 where another index
+  is right when several graphs build and run at once in one process. The WPT `arg_min_max`
+  cases, repeated with the harness's parallel test threads, failed in 4 of 9,000 case runs
+  (four different cases, integer and float inputs) and in none of 6,000 with one test
+  thread. A stress test of one `argMax` graph on 16 threads gave no wrong result in 35,200
+  dispatches. The cause is not known.
 - Graph builds are slow compared with ONNX Runtime, seconds to minutes for a language
   model depending on the MIGraphX version; use the program cache for graphs that are
   built repeatedly.
