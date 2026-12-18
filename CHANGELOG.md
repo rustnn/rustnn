@@ -35,6 +35,7 @@ This changelog consolidates the previous `RELEASE_NOTES_*.md` files into a singl
 - CoreML: `reciprocal` keeps the sign of -0, `log` no longer adds an epsilon, `roundEven` rounds ties to even on GPU and Neural Engine requests, float32 `tanh`, `sign` and `neg` keep NaN and zero signs, and `layerNormalization` applies scale and bias in the declared order on nontrailing or permuted axes (#279).
 - CoreML: `convTranspose2d` and zero-epsilon `instanceNormalization` compile from a URL, where Core ML matches WebNN for the reproduced cases (#279).
 - CoreML: NHWC `instanceNormalization` with runtime or computed scale and bias normalizes over the spatial axes instead of the last two, and a following NHWC `conv2d` reads its transposed output (#279).
+- ONNX: `scatterND` indices are wrapped to non-negative values in the emitted model, after the existing clamp, so a runtime no longer has to count negative `ScatterND` indices back from the end of a dimension itself. MIGraphX up to 2.19 writes out of bounds for them on its GPU target.
 
 ## [0.6.0] - 2026-10-14
 
