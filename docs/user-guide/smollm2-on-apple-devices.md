@@ -174,4 +174,55 @@ What to expect when your numbers differ:
   replies after the first tokens. Both are coherent. Float16 kernels differ between
   processors, and a penalized near-tie can go either way; the fixed prompt above agrees on
   every device listed.
-- GPU and Neural Engine requests (`--device gpu|npu`) are accepted but were not measured here.
+- `--device gpu|npu` sets Core ML's compute-unit policy. The runs of 2026-12-18 below include
+  both requests.
+
+## Reference runs, 2026-12-18
+
+The same bundle, fixed prompt and 64 greedy tokens as above, one run per row. The bundle that
+`examples/smollm2` authors is byte for byte the one `examples/smollm2_coreml` authored, so the
+hashes carry over.
+
+CPU:
+
+| Device | Carry, route | Build | Rate | Peak resident | Token hash |
+|---|---|---|---|---|---|
+| iPhone XS Max (A12), iOS 18.7.10 | state, auto | 4.2 s | 23 tok/s | 836 MiB | `2db53a2d95685f0b` |
+| | tensors, export | 2.9 s | 23 tok/s | 851 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 9.9 s | 19 tok/s | 853 MiB | `2db53a2d95685f0b` |
+| iPhone SE 2nd gen (A13), iOS 26.7.1 | state, auto | 6.2 s | 43 tok/s | 676 MiB | `2db53a2d95685f0b` |
+| | tensors, export | 4.3 s | 42 tok/s | 871 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 8.2 s | 23 tok/s | 827 MiB | `e2b450fbb2d994c6` |
+| iPhone 12 (A14), iOS 26.5 | state, auto | 4.2 s | 78 tok/s | 771 MiB | `2db53a2d95685f0b` |
+| | tensors, export | 3.5 s | 65 tok/s | 729 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 7.2 s | 25 tok/s | 840 MiB | `e2b450fbb2d994c6` |
+| iPhone 16 Pro Max, iOS 27.3 | state, auto | 2.5 s | 141 tok/s | 798 MiB | `2db53a2d95685f0b` |
+| | tensors, export | 1.4 s | 113 tok/s | 774 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 4.7 s | 40 tok/s | 877 MiB | `e2b450fbb2d994c6` |
+
+GPU and Neural Engine requests with state carry. "Loaded with" is the compute-unit policy
+Core ML reports for the loaded model:
+
+| Device | `--device` | Loaded with | Build | Rate | Peak resident | Token hash |
+|---|---|---|---|---|---|---|
+| iPhone XS Max (A12), iOS 18.7.10 | `gpu` | `CPU_AND_GPU` | 23.7 s | 8 tok/s | 1109 MiB | `2db53a2d95685f0b` |
+| | `npu` | `CPU_AND_NE` | 23.2 s | 15 tok/s | 931 MiB | `2db53a2d95685f0b` |
+| iPhone SE 2nd gen (A13), iOS 26.7.1 | `gpu` | `CPU_AND_GPU` | 21.4 s | 19 tok/s | 979 MiB | `2db53a2d95685f0b` |
+| | `npu` | `CPU_AND_NE` | 19.6 s | 20 tok/s | 884 MiB | `e2b450fbb2d994c6` |
+| iPhone 12 (A14), iOS 26.5 | `gpu` | `CPU_AND_GPU` | 3.7 s | 47 tok/s | 640 MiB | `2db53a2d95685f0b` |
+| | `npu` | | | crashes | | |
+| iPhone 16 Pro Max, iOS 27.3 | `gpu` | `CPU_AND_GPU` | 2.3 s | 101 tok/s | 1943 MiB | `2db53a2d95685f0b` |
+| | `npu` | `CPU_AND_NE` | 3.8 s | 143 tok/s | 1044 MiB | `2db53a2d95685f0b` |
+
+No request decodes this graph faster than the CPU. On the A12 and the A13 both also build
+three to six times slower. On the iPhone 16 Pro Max the Neural Engine request matches the CPU
+rate.
+
+On the iPhone 12 with iOS 26.5 the `npu` request ends in a segmentation fault inside
+`BNNSGraphContextExecute_v2` (libBNNS, called by Core ML's `BnnsCpuInferenceOperation`) while
+decoding, in two runs out of two. The other requests on that phone, and `npu` on the other
+phones, complete.
+
+The four-turn conversation of [SmolLM2 on any backend](smollm2.md#a-conversation) runs on all
+four phones: the second reply names the robot of the first, and the fourth summarizes the
+conversation.
