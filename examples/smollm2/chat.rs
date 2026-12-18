@@ -138,7 +138,7 @@ pub struct Decoding {
 /// Process memory at one moment.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Memory {
-    /// `ru_maxrss`: the peak resident size so far.
+    /// The peak resident size so far: `ru_maxrss`, or the peak working set on Windows.
     pub peak_resident: u64,
     /// Physical footprint now and its lifetime peak, the figure iOS and watchOS hold an app
     /// to. Zero where the counters do not exist.
@@ -148,17 +148,9 @@ pub struct Memory {
 
 impl Memory {
     pub fn now() -> Self {
-        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
-        // Bytes on Apple platforms, kilobytes elsewhere.
-        let unit = if cfg!(target_vendor = "apple") {
-            1
-        } else {
-            1024
-        };
         #[allow(unused_mut)]
         let mut memory = Memory {
-            peak_resident: usage.ru_maxrss as u64 * unit,
+            peak_resident: peak_resident(),
             ..Default::default()
         };
         #[cfg(target_vendor = "apple")]
@@ -176,6 +168,54 @@ impl Memory {
         }
         memory
     }
+}
+
+/// `ru_maxrss` of this process, in bytes.
+#[cfg(unix)]
+fn peak_resident() -> u64 {
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
+    // Bytes on Apple platforms, kilobytes elsewhere.
+    let unit = if cfg!(target_vendor = "apple") {
+        1
+    } else {
+        1024
+    };
+    usage.ru_maxrss as u64 * unit
+}
+
+/// The peak working set, which is what Windows calls the peak resident size.
+#[cfg(windows)]
+fn peak_resident() -> u64 {
+    use std::ffi::c_void;
+    /// `PROCESS_MEMORY_COUNTERS`.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Counters {
+        size: u32,
+        page_faults: u32,
+        peak_working_set: usize,
+        rest: [usize; 7],
+    }
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut Counters, size: u32)
+        -> i32;
+    }
+    let mut counters = Counters {
+        size: size_of::<Counters>() as u32,
+        ..Default::default()
+    };
+    let size = counters.size;
+    match unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) } {
+        0 => 0,
+        _ => counters.peak_working_set as u64,
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn peak_resident() -> u64 {
+    0
 }
 
 /// What [`Chat::open`] measured.

@@ -120,6 +120,12 @@ hash equals the Core ML reference runs there, in both precisions. With the defau
 prompt and the penalty, backends part ways after some tokens (here after 78 against Core ML
 on an M4), as the Apple page explains for two Apple processors.
 
+On Windows 11 the same example builds and runs with `onnxruntime.dll` in `ORT_DYLIB_PATH`
+(2026-12-18, Surface with an Intel Core i7-8650U, ONNX Runtime 1.29.0): the float32 bundle
+gives the two hashes above for the fixed prompt and for the conversation, at 11 and 13 tok/s
+with a 3.4 GiB peak working set, and a bundle authored there is byte for byte the one
+authored on Linux.
+
 What to know about these numbers:
 
 - The decode rate does not change with the number of cores (1, 4, 8 or 16). Each token reads
