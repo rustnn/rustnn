@@ -57,7 +57,7 @@ receipt is printed as JSON and, with `--receipt FILE`, written to a file:
 |---|---|
 | `buildSeconds` | `MLContext::rustnn_build_graph`: conversion, compile or export, and load |
 | `tokensPerSecond` | Decode rate over the generated tokens, one dispatch per token |
-| `peakResidentBytes` | `ru_maxrss` of the process at the end of the run |
+| `peakResidentBytes` | `ru_maxrss` of the process at the end of the run (on Windows, the peak working set) |
 | `footprintBytes`, `peakFootprintBytes` | Physical footprint now and its lifetime peak, the figure iOS and watchOS hold an app to; also recorded after the graph load and after the build |
 | `tokenHash` | FNV-1a over the prompt and generated token ids |
 | `text` | The decoded reply |
