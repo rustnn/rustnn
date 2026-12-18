@@ -25,6 +25,7 @@ use crate::mlcontext::{
     ListDevices, MLBackendBuilder, MLBackendContext, MLGraph, MLNamedTensors, MLTensor,
     MLTensorDescriptor, RustNNOptions,
 };
+use crate::mlcontextoptions::OrtGraphOptimization;
 use crate::{GraphError, GraphInfo, ONNX_EXTERNAL_WEIGHTS_FILENAME};
 
 trait ToDispatchResult<T> {
@@ -95,6 +96,7 @@ impl fmt::Debug for OrtGraph {
 pub(crate) struct OrtBuilder<'a> {
     graph: Option<&'a GraphInfo>,
     device_idx: usize,
+    optimization: GraphOptimizationLevel,
 }
 
 impl fmt::Debug for OrtBuilder<'_> {
@@ -127,7 +129,7 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for OrtBuilder<'co
             .map_err(|e| GraphError::OnnxRuntimeFailed {
                 reason: format!("session builder failed: {e}"),
             })?
-            .with_optimization_level(GraphOptimizationLevel::Disable)
+            .with_optimization_level(self.optimization)
             .map_err(|e| GraphError::OnnxRuntimeFailed {
                 reason: format!("set opt level failed: {e}"),
             })?;
@@ -155,10 +157,6 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for OrtBuilder<'co
         }
 
         let session = builder
-            .with_optimization_level(GraphOptimizationLevel::Disable)
-            .map_err(|e| Error::GraphBuildError {
-                source: format!("{e}").into(),
-            })?
             .commit_from_memory(&converted.data)
             .map_err(|e| Error::GraphBuildError { source: e.into() })?;
         MLGraph::new(
@@ -615,7 +613,17 @@ fn write_outputs_from_session<'s>(
 pub(crate) struct OrtContext {
     env: Arc<Environment>,
     device_idx: usize,
+    optimization: GraphOptimizationLevel,
     tensors: Vec<OrtTensor>,
+}
+
+fn optimization_level(options: Option<&RustNNOptions>) -> GraphOptimizationLevel {
+    match options.map(|options| options.ort.graph_optimization) {
+        None | Some(OrtGraphOptimization::Disabled) => GraphOptimizationLevel::Disable,
+        Some(OrtGraphOptimization::Basic) => GraphOptimizationLevel::Level1,
+        Some(OrtGraphOptimization::Extended) => GraphOptimizationLevel::Level2,
+        Some(OrtGraphOptimization::All) => GraphOptimizationLevel::All,
+    }
 }
 
 // helper because ort::device::Device doesn't implement Debug
@@ -635,7 +643,7 @@ fn debug_repr_device(device: &ort::device::Device) -> String {
 impl OrtContext {
     pub(crate) fn new_from_ep_idx(
         device_idx: usize,
-        _options: Option<&RustNNOptions>,
+        options: Option<&RustNNOptions>,
     ) -> crate::error::Result<Self> {
         let env = ensure_ort_initialized()
             .map_err(|e| Error::ContextCreationError { source: e.into() })?;
@@ -649,6 +657,7 @@ impl OrtContext {
         Ok(Self {
             env,
             device_idx,
+            optimization: optimization_level(options),
             tensors: Vec::new(),
         })
     }
@@ -656,7 +665,7 @@ impl OrtContext {
     #[allow(dead_code)]
     pub(crate) fn new_from_ty(
         device_type: crate::backend_selection::DeviceType,
-        _options: Option<&RustNNOptions>,
+        options: Option<&RustNNOptions>,
     ) -> crate::error::Result<Self> {
         let env = ensure_ort_initialized()
             .map_err(|e| Error::ContextCreationError { source: e.into() })?;
@@ -677,6 +686,7 @@ impl OrtContext {
         Ok(Self {
             env,
             device_idx: selected,
+            optimization: optimization_level(options),
             tensors: Vec::new(),
         })
     }
@@ -739,6 +749,7 @@ impl<'context> MLBackendContext<'context> for OrtContext {
         Ok(Box::new(OrtBuilder {
             graph: None,
             device_idx: self.device_idx,
+            optimization: self.optimization,
         }))
     }
 
