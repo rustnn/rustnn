@@ -5701,8 +5701,8 @@ impl TrtxConverter {
     /// WebNN instance/layer norm match TensorRT [`INormalizationLayer`]: statistics are computed over
     /// `axes` from the input.
     ///
-    /// TensorRT asserts `input.nbDims == scale.nbDims == bias.nbDims`; scale and bias must be the
-    /// same rank as the input (use length-1 dimensions where WebNN would broadcast a smaller tensor).
+    /// Normalization V2 requires scale and bias to have identical shapes with the same rank as
+    /// the input, unidirectionally broadcastable to it (use length-1 broadcast dimensions).
     fn add_trtx_normalization_layer<'a>(
         network: &mut trtx::NetworkDefinition<'a>,
         input: &trtx::Tensor<'a>,
@@ -5713,10 +5713,10 @@ impl TrtxConverter {
         layer_name: &str,
     ) -> Result<trtx::Tensor<'a>, GraphError> {
         let mut layer = network
-            .add_normalization(input, scale, bias, axes)
+            .add_normalization_v2(input, scale, bias, axes)
             .map_err(|e| GraphError::ConversionFailed {
                 format: "trtx".to_string(),
-                reason: format!("{layer_name}: add_normalization: {e}"),
+                reason: format!("{layer_name}: add_normalization_v2: {e}"),
             })?;
         let _ = layer.set_name(network, layer_name);
         layer.set_epsilon(network, epsilon);
@@ -8980,7 +8980,13 @@ impl TrtxConverter {
                         reason: format!("{}: rank-2 TopK input: {}", label, e),
                     })?;
             let layer = network
-                .add_topk(&rank2, topk_op, 1, Axes::from_bits(1u32))
+                .add_topk_with_indices(
+                    &rank2,
+                    topk_op,
+                    1,
+                    Axes::from_bits(1u32),
+                    TrtDataType::kINT32,
+                )
                 .map_err(|e| GraphError::ConversionFailed {
                     format: "trtx".to_string(),
                     reason: format!("{}: topK layer: {}", label, e),
@@ -9019,11 +9025,12 @@ impl TrtxConverter {
                     })?;
 
             let layer = network
-                .add_topk(
+                .add_topk_with_indices(
                     &shuffled,
                     topk_op,
                     1,
                     Axes::from_bits(1u32 << (last as u32)),
+                    TrtDataType::kINT32,
                 )
                 .map_err(|e| GraphError::ConversionFailed {
                     format: "trtx".to_string(),
@@ -9057,7 +9064,13 @@ impl TrtxConverter {
                 })?
         } else {
             let layer = network
-                .add_topk(input, topk_op, 1, Axes::from_bits(1u32 << axis))
+                .add_topk_with_indices(
+                    input,
+                    topk_op,
+                    1,
+                    Axes::from_bits(1u32 << axis),
+                    TrtDataType::kINT32,
+                )
                 .map_err(|e| GraphError::ConversionFailed {
                     format: "trtx".to_string(),
                     reason: format!("{}: topK layer: {}", label, e),
