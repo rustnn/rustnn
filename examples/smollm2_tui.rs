@@ -230,7 +230,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// Points stderr at `/dev/null` and returns a handle that restores it. Libraries report
+/// Points stderr at the null device and returns a handle that restores it. Libraries report
 /// progress and warnings on stderr, which would land on top of the screen.
 #[cfg(unix)]
 fn set_stderr_aside() -> impl FnOnce() {
@@ -245,7 +245,28 @@ fn set_stderr_aside() -> impl FnOnce() {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn set_stderr_aside() -> impl FnOnce() {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn SetStdHandle(which: u32, handle: *mut c_void) -> i32;
+    }
+    // Rust's stderr looks the handle up on every write, so swapping it is enough.
+    let saved = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+    let null = std::fs::File::options().write(true).open("NUL").ok();
+    if let Some(null) = &null {
+        unsafe { SetStdHandle(STD_ERROR_HANDLE, null.as_raw_handle()) };
+    }
+    move || {
+        unsafe { SetStdHandle(STD_ERROR_HANDLE, saved) };
+        drop(null);
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn set_stderr_aside() -> impl FnOnce() {
     || {}
 }
