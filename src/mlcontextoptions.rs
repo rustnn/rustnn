@@ -135,6 +135,18 @@ pub struct RustNNOptions {
     pub ort: OrtOptions,
     /// TensorRT-RTX backend options.
     pub trtx: TrtxOptions,
+    /// MIGraphX backend options.
+    pub migraphx: MigraphxOptions,
+}
+
+/// Tuning of the MIGraphX backend; see `docs/integration/migraphx.md`.
+#[derive(PartialEq, Eq, Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct MigraphxOptions {
+    /// Keep compiled programs in the on-disk cache (`<cache dir>/rustnn/migraphx`) and load
+    /// them from there on the next build of the same graph. Defaults to false: a compiled
+    /// program contains the graph's constants, so an entry is about as large as the model.
+    pub program_caching: bool,
 }
 
 /// Tuning of the TensorRT-RTX backend; see `docs/integration/tensorrt.md`.

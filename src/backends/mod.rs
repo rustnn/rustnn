@@ -10,6 +10,7 @@
 //! |---|---|---|
 //! | `ort` | `onnx-runtime` | ONNX Runtime sessions; lists CPU/GPU/NPU execution-provider devices |
 //! | `trtx` | `trtx-runtime` | TensorRT-RTX engines with refittable weights, engine and runtime caches, CUDA graphs |
+//! | `migraphx` | `migraphx-runtime` | MIGraphX programs on a ROCm GPU from the ONNX converter's output; HIP device tensors, optional program cache |
 //! | `coreml` | `coreml-runtime` | CoreML MLProgram compiled on macOS; failing shims elsewhere |
 //! | `litert` | `litert-runtime` | LiteRT interpreter over a TFLite flatbuffer |
 //! | `burn` | `burn-cpu-runtime` | Burn NdArray CPU interpreter with host tensor storage |
@@ -21,7 +22,12 @@ use crate::mlcontext::{self, RustNNOptions};
 #[cfg(feature = "burn-cpu-runtime")]
 pub(crate) mod burn;
 pub mod caching;
-#[cfg(any(feature = "onnx-runtime", feature = "burn-cpu-runtime", test))]
+#[cfg(any(
+    feature = "onnx-runtime",
+    feature = "burn-cpu-runtime",
+    feature = "migraphx-runtime",
+    test
+))]
 pub(crate) mod tensors;
 
 #[cfg(feature = "coreml-runtime")]
@@ -34,6 +40,9 @@ pub mod ort;
 
 #[cfg(feature = "trtx-runtime")]
 pub mod trtx;
+
+#[cfg(feature = "migraphx-runtime")]
+pub mod migraphx;
 
 #[cfg(feature = "litert-runtime")]
 pub mod litert;

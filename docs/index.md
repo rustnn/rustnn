@@ -44,6 +44,7 @@ and [WPT dashboard](https://rustnn.github.io/rustnn/wpt-conformance/). See the
 | [Backend Operator Support](development/backend-operator-support.md) | Generated operation-by-backend matrix |
 | [WPT Conformance Guide](testing/wpt-test-guide.md) | Running and triaging the Web Platform Tests |
 | [TensorRT-RTX](integration/tensorrt.md) | The native TensorRT backend, caching and precision |
+| [MIGraphX](integration/migraphx.md) | AMD GPUs through ROCm: requirements, device tensors, the program cache |
 | [CoreML](integration/coreml.md), [LiteRT](integration/litert.md), [CANN](integration/cann.md), [Browser WebNN](integration/webnn-browser.md) | Requirements, device mapping, testing and limits per backend |
 | [Graph Files and Weights](reference/graph-files.md) | Shared loader guide: source graphs, external weights, and links to format contracts |
 

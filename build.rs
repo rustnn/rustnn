@@ -241,6 +241,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ],
         "source_hash.txt",
     );
+    // Keys the MIGraphX compiled-program cache: the converter decides the ONNX MIGraphX
+    // compiles, the backend how it is compiled.
+    create_source_hash(
+        &["src/converters/onnx.rs", "src/backends/migraphx.rs"],
+        "migraphx_source_hash.txt",
+    );
     // Keys the CoreML compiled-bundle cache (src/executors/coreml_cache.rs): the converter
     // decides the emitted MIL program, the shim performs the compilation.
     create_source_hash(

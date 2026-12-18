@@ -98,12 +98,13 @@
 //! | `litert-runtime` | LiteRT execution through `litert` and `litert-sys` |
 //! | `burn-cpu-runtime` | Burn NdArray CPU execution (default); no native runtime library |
 //! | `trtx-runtime` | TensorRT-RTX execution, CUDA tensors and compressed engine caches |
+//! | `migraphx-runtime` | AMD MIGraphX execution on ROCm GPUs through the ONNX converter; MIGraphX is loaded at run time (`MIGRAPHX_DYLIB_PATH`) |
 //! | `cann-runtime` | Huawei CANN/HiAI execution on OpenHarmony |
 //! | `cann-runtime-mock` | Device-free CANN validation and placeholder conversion; no native dependencies, dispatch fails |
 //! | `webnn-runtime` | Browser WebNN graph replay and execution on `wasm32`; no serialized model converter |
 //! | `trtx-enterprise` | `trtx-runtime` linked against full TensorRT 10 (`nvinfer`) for validation |
 //! | `dynamic-inputs` | Enable ONNX/CoreML conversion of [`graph::Dimension::Dynamic`] shapes bounded by `max_size` |
-//! | `zstd-cache-compression` | Compress on-disk engine caches (enabled by `trtx-runtime`) |
+//! | `zstd-cache-compression` | Compress on-disk engine and program caches (enabled by `trtx-runtime`) |
 //! | `native-examples` | Build the larger examples (`fast_style_transfer_builder_api`, `smollm_mlcontext`) |
 //! | `capi` | C API exports and logging support |
 //! | `wpt-embed-corpus` | Embed the WPT corpus for targets without filesystem access |
@@ -118,6 +119,7 @@
 //! | `RUSTNN_TRTX_LOG_VERBOSITY` | TensorRT logger filter: `internal_error`, `error`, `warning`, `info` or `verbose` |
 //! | `TRTX_JSON_DUMP_PATH` | Directory for per-engine TensorRT layer dumps |
 //! | `ORT_DYLIB_PATH` | Path of the ONNX Runtime shared library loaded by `ort` |
+//! | `MIGRAPHX_DYLIB_PATH` | Path of `libmigraphx_c.so`; without it the loader's search path is used |
 //! | `WPT_COREML_TENSOR_MODE` | WPT harness only: `baseline` (default), `persistent`, or `backings`; does not change library defaults |
 //! | `WPT_COREML_FLOAT16` | WPT harness only: `native` (default) or `exact` CoreML float16 lowering; does not change library defaults |
 //! | `WPT_COREML_COMPILE_ROUTE` | WPT harness only: `auto` (default), `native` or `rust-export` CoreML compile route; `rust-export` needs the `coreml-export` feature |
