@@ -9295,7 +9295,11 @@ impl crate::converters::GraphConverter for OnnxConverter {
                             operand_name(graph, *indices_id)
                         };
 
-                        // Clamp indices to valid bounds per index component.
+                        // Clamp each index component to [-d, d - 1], then wrap the negative
+                        // ones to [0, d - 1]. ONNX lets ScatterND count back from the end of a
+                        // dimension, but a runtime need not get that right (MIGraphX up to 2.19
+                        // writes out of bounds on its GPU target), so the emitted model does
+                        // not rely on it.
                         let k = indices_operand
                             .descriptor
                             .shape
@@ -9312,6 +9316,9 @@ impl crate::converters::GraphConverter for OnnxConverter {
                             let max_name = format!("{}_scatter_indices_max", op_name);
                             let low_name = format!("{}_scatter_indices_low", op_name);
                             let clamped_name = format!("{}_scatter_indices_clamped", op_name);
+                            let size_name = format!("{}_scatter_indices_size", op_name);
+                            let shifted_name = format!("{}_scatter_indices_shifted", op_name);
+                            let wrapped_name = format!("{}_scatter_indices_wrapped", op_name);
                             initializers.push(TensorProto {
                                 name: min_name.clone(),
                                 data_type: ProtoDataType::Int64 as i32,
@@ -9340,7 +9347,31 @@ impl crate::converters::GraphConverter for OnnxConverter {
                                 op_type: "Min".to_string(),
                                 ..Default::default()
                             });
-                            indices_for_scatter = clamped_name;
+                            initializers.push(TensorProto {
+                                name: size_name.clone(),
+                                data_type: ProtoDataType::Int64 as i32,
+                                dims: vec![k as i64],
+                                int64_data: data_shape[..k]
+                                    .iter()
+                                    .map(|&d| (d as i64).max(1))
+                                    .collect(),
+                                ..Default::default()
+                            });
+                            nodes.push(NodeProto {
+                                input: vec![clamped_name, size_name.clone()],
+                                output: vec![shifted_name.clone()],
+                                name: format!("{}_scatter_indices_shift", op_name),
+                                op_type: "Add".to_string(),
+                                ..Default::default()
+                            });
+                            nodes.push(NodeProto {
+                                input: vec![shifted_name, size_name],
+                                output: vec![wrapped_name.clone()],
+                                name: format!("{}_scatter_indices_wrap", op_name),
+                                op_type: "Mod".to_string(),
+                                ..Default::default()
+                            });
+                            indices_for_scatter = wrapped_name;
                         }
 
                         inputs.push(indices_for_scatter);
@@ -12344,5 +12375,74 @@ webnn_graph "t" v1 {{
         assert_eq!(initializer(1).int64_data, vec![1]);
         assert_eq!(initializer(2).int64_data, vec![9]);
         assert_eq!(initializer(4).int64_data, vec![2]);
+    }
+
+    #[test]
+    fn scatter_nd_indices_are_wrapped_before_the_scatter() {
+        let operand = |kind, data_type, shape: &[u32], name: &str| Operand {
+            kind,
+            descriptor: OperandDescriptor {
+                data_type,
+                shape: s(shape),
+                pending_permutation: vec![],
+            },
+            name: Some(name.to_string()),
+        };
+        let graph = GraphInfo {
+            operands: vec![
+                operand(OperandKind::Input, DataType::Float32, &[4, 3], "data"),
+                operand(OperandKind::Input, DataType::Int32, &[2, 1], "indices"),
+                operand(OperandKind::Input, DataType::Float32, &[2, 3], "updates"),
+                operand(OperandKind::Output, DataType::Float32, &[4, 3], "y"),
+            ],
+            input_operands: vec![0, 1, 2],
+            output_operands: vec![3],
+            operations: vec![Operation::ScatterND {
+                input: 0,
+                indices: 1,
+                updates: 2,
+                options: None,
+                outputs: vec![3],
+            }],
+            ..GraphInfo::default()
+        };
+
+        let model =
+            ModelProto::decode(OnnxConverter.convert(&graph).unwrap().data.as_slice()).unwrap();
+        let graph = model.graph.unwrap();
+        let producer = |output: &str| {
+            graph
+                .node
+                .iter()
+                .find(|node| node.output[0] == output)
+                .unwrap_or_else(|| panic!("no node produces {output}"))
+        };
+        let constant = |name: &str| {
+            &graph
+                .initializer
+                .iter()
+                .find(|tensor| tensor.name == name)
+                .unwrap_or_else(|| panic!("no initializer {name}"))
+                .int64_data
+        };
+        let scatter = graph
+            .node
+            .iter()
+            .find(|node| node.op_type == "ScatterND")
+            .expect("ScatterND node");
+
+        // indices -> Cast -> Max(-4) -> Min(3) -> Add(4) -> Mod(4) -> ScatterND
+        let wrap = producer(&scatter.input[1]);
+        assert_eq!(wrap.op_type, "Mod");
+        assert_eq!(constant(&wrap.input[1]), &[4]);
+        let shift = producer(&wrap.input[0]);
+        assert_eq!(shift.op_type, "Add");
+        assert_eq!(constant(&shift.input[1]), &[4]);
+        let upper = producer(&shift.input[0]);
+        assert_eq!(upper.op_type, "Min");
+        assert_eq!(constant(&upper.input[1]), &[3]);
+        let lower = producer(&upper.input[0]);
+        assert_eq!(lower.op_type, "Max");
+        assert_eq!(constant(&lower.input[1]), &[-4]);
     }
 }
