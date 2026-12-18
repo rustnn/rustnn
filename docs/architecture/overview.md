@@ -42,7 +42,7 @@ loads, validates and converts stored graphs without a context.
 |---|---|
 | `src/lib.rs` | Crate docs (features, environment variables), module list, re-exports of the legacy API |
 | `src/mlcontext.rs` | `MLContext`, `MLGraph`, `MLTensor`, `MLOperand`, descriptors, the crate-private backend traits |
-| `src/mlcontextoptions.rs` | `MLContextOptions`, `MLPowerPreference`, `RustNNOptions`, `TrtxOptions` |
+| `src/mlcontextoptions.rs` | `MLContextOptions`, `MLPowerPreference`, `RustNNOptions` and the per-backend options (`CoremlOptions`, `OrtOptions`, `TrtxOptions`, `LiteRtOptions`) |
 | `src/backend_selection.rs` | `Backend`, `BackendDevice`, `DeviceType` and the selection order |
 | `src/mlgraphbuilder.rs` | `MLGraphBuilder`: inputs, constants, all operation methods (mostly macro-generated), build, save |
 | `src/operators.rs` | `Operation` enum with one variant per WebNN operation, `op_type()`, JSON attribute parsing |

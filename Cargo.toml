@@ -321,15 +321,15 @@ path = "examples/smollm_mlcontext.rs"
 required-features = ["native-examples"]
 
 [[example]]
-name = "smollm2_coreml"
-path = "examples/smollm2_coreml.rs"
-required-features = ["native-examples", "coreml-runtime"]
+name = "smollm2"
+path = "examples/smollm2.rs"
+required-features = ["native-examples"]
 
 [[example]]
-name = "smollm2_coreml_device"
-path = "examples/smollm2_coreml_device.rs"
+name = "smollm2_device"
+path = "examples/smollm2_device.rs"
 crate-type = ["staticlib"]
-required-features = ["native-examples", "coreml-runtime"]
+required-features = ["native-examples"]
 
 [lib]
 name = "rustnn"
