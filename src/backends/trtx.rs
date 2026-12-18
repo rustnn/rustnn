@@ -406,23 +406,26 @@ impl Drop for TrtxContext<'_> {
             return;
         };
 
-        let serialized = match runtime_cache.serialize() {
-            Ok(serialized) => serialized,
-            Err(error) => {
+        if runtime_cache.has_unserialized_changes() {
+            let serialized = match runtime_cache.serialize() {
+                Ok(serialized) => serialized,
+                Err(error) => {
+                    warn!(
+                        "Failed to serialize TensorRT JIT cache for CUDA device {}: {error}",
+                        self.device_cache_id
+                    );
+                    return;
+                }
+            };
+            if let Ok(cache) = JIT_CACHE.as_ref()
+                && let Err(error) =
+                    cache.set(&jit_cache_disk_key(&self.device_cache_id), &serialized)
+            {
                 warn!(
-                    "Failed to serialize TensorRT JIT cache for CUDA device {}: {error}",
+                    "Failed to save TensorRT JIT cache for CUDA device {}: {error}",
                     self.device_cache_id
                 );
-                return;
             }
-        };
-        if let Ok(cache) = JIT_CACHE.as_ref()
-            && let Err(error) = cache.set(&jit_cache_disk_key(&self.device_cache_id), &serialized)
-        {
-            warn!(
-                "Failed to save TensorRT JIT cache for CUDA device {}: {error}",
-                self.device_cache_id
-            );
         }
     }
 }
