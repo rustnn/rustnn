@@ -79,6 +79,13 @@ impl WptBackend {
                 MLContextOptions::new(MLPowerPreference::HighPerformance, true)
                     .with_rustnn_backend_hint(Backend::Trtx),
             ),
+            // MIGraphX on a ROCm GPU. Filtered out by `is_available` without the library or
+            // a GPU.
+            Self::new(
+                "migraphx",
+                MLContextOptions::new(MLPowerPreference::HighPerformance, true)
+                    .with_rustnn_backend_hint(Backend::Migraphx),
+            ),
             Self::new(
                 "litert",
                 MLContextOptions::new(MLPowerPreference::Default, false)
@@ -131,7 +138,7 @@ impl WptBackend {
                 Some(backend) => vec![backend],
                 None => {
                     eprintln!(
-                        "[WPT] warning: invalid WPT_BACKEND={raw} (expected onnx, trtx, coreml, litert, cann or burn-cpu); using all backends"
+                        "[WPT] warning: invalid WPT_BACKEND={raw} (expected onnx, trtx, migraphx, coreml, litert, cann or burn-cpu); using all backends"
                     );
                     Self::all()
                 }

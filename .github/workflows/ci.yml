@@ -108,6 +108,10 @@ jobs:
         if: runner.os == 'Linux' # re-enable for MacOS once TrtxGraph is Send
         run: cargo check -F trtx-runtime --all-targets
 
+      - name: Run cargo check (MIGraphX)
+        if: runner.os == 'Linux' # MIGraphX is loaded at run time; one platform is enough
+        run: cargo check --features migraphx-runtime --all-targets
+
       - name: Run cargo check (Burn CPU)
         run: cargo check --features burn-cpu-runtime --all-targets
 

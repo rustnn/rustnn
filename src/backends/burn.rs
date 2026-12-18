@@ -20,6 +20,7 @@
 use std::fmt;
 
 use crate::GraphInfo;
+use crate::backends::tensors::{HostTensors, tensor_byte_len};
 use crate::error::Error;
 use crate::executors::burn::{BurnInput, PreparedPlan};
 use crate::graph::DataType;
@@ -30,13 +31,8 @@ pub(crate) struct BurnCompiledGraph {
     pub(crate) runtime: Box<PreparedPlan<burn_ndarray::NdArray<f32>>>,
 }
 
-#[derive(Debug)]
-struct BurnHostTensor {
-    memory: Vec<u8>,
-}
-
 pub(crate) struct BurnContext {
-    tensors: Vec<BurnHostTensor>,
+    tensors: HostTensors,
 }
 
 impl fmt::Debug for BurnContext {
@@ -50,7 +46,7 @@ impl fmt::Debug for BurnContext {
 impl BurnContext {
     pub(crate) fn new() -> Self {
         Self {
-            tensors: Vec::new(),
+            tensors: HostTensors::default(),
         }
     }
 }
@@ -76,19 +72,6 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for BurnBuilder {
             &graph_info,
         )
     }
-}
-
-fn tensor_byte_len(descriptor: &MLTensorDescriptor) -> crate::error::Result<usize> {
-    descriptor
-        .shape()
-        .iter()
-        .try_fold(1usize, |n, &d| n.checked_mul(usize::try_from(d).ok()?))
-        .and_then(|n| n.checked_mul(descriptor.data_type().rustnn_element_size_bits()))
-        .and_then(|bits| bits.checked_add(7))
-        .map(|bits| bits / 8)
-        .ok_or_else(|| Error::GraphDispatchError {
-            source: "tensor byte length overflow".into(),
-        })
 }
 
 fn write_output(
@@ -194,15 +177,7 @@ impl<'context> MLBackendContext<'context> for BurnContext {
     }
 
     fn create_tensor(&mut self, descriptor: &MLTensorDescriptor) -> crate::error::Result<MLTensor> {
-        let n = tensor_byte_len(descriptor)?;
-        self.tensors.push(BurnHostTensor {
-            memory: vec![0u8; n.max(1)],
-        });
-        Ok(MLTensor {
-            id: self.tensors.len() - 1,
-            constant: false,
-            descriptor: descriptor.clone(),
-        })
+        self.tensors.create(descriptor)
     }
 
     fn create_constant_tensor(
@@ -210,53 +185,15 @@ impl<'context> MLBackendContext<'context> for BurnContext {
         descriptor: &MLTensorDescriptor,
         input_data: &[u8],
     ) -> crate::error::Result<MLTensor> {
-        let mut tensor = self.create_tensor(descriptor)?;
-        tensor.constant = true;
-        self.write_tensor(&tensor, input_data)
-            .map_err(|e| Error::TensorCreationError {
-                source: e.into(),
-                descriptor: descriptor.clone(),
-            })?;
-        Ok(tensor)
+        self.tensors.create_constant(descriptor, input_data)
     }
 
     fn read_tensor(&mut self, tensor: &MLTensor, array: &mut [u8]) -> crate::error::Result<()> {
-        let host = &self.tensors[tensor.id].memory;
-        let logical = tensor_byte_len(tensor.descriptor())?;
-        if array.len() < logical {
-            return Err(Error::TensorReadError {
-                source: format!(
-                    "buffer too small: need {logical} logical bytes, got {}",
-                    array.len()
-                )
-                .into(),
-                tensor: tensor.clone(),
-            });
-        }
-        let slice = host.get(..logical).ok_or_else(|| Error::TensorReadError {
-            source: format!("tensor storage shorter than logical size ({logical} bytes)").into(),
-            tensor: tensor.clone(),
-        })?;
-        array[..logical].copy_from_slice(slice);
-        Ok(())
+        self.tensors.read(tensor, array)
     }
 
     fn write_tensor(&mut self, tensor: &MLTensor, array: &[u8]) -> crate::error::Result<()> {
-        let host = &mut self.tensors[tensor.id].memory;
-        if array.len() > host.len() {
-            return Err(Error::TensorWriteError {
-                source: format!(
-                    "write exceeds tensor storage: {} bytes > {}",
-                    array.len(),
-                    host.len()
-                )
-                .into(),
-                tensor: tensor.clone(),
-            });
-        }
-        let n = array.len();
-        host[..n].copy_from_slice(array);
-        Ok(())
+        self.tensors.write(tensor, array)
     }
 
     fn dispatch(
@@ -283,7 +220,7 @@ impl<'context> MLBackendContext<'context> for BurnContext {
                             .into(),
                     })?;
             let shape: Vec<usize> = tensor.shape().iter().map(|&d| d as usize).collect();
-            let full = &self.tensors[tensor.id].memory;
+            let full = self.tensors.buffer(tensor);
             let logical = tensor_byte_len(tensor.descriptor())?;
             let bytes = full
                 .get(..logical)
@@ -329,7 +266,7 @@ impl<'context> MLBackendContext<'context> for BurnContext {
                     source: format!("Burn plan produced no output '{}'", binding.name).into(),
                 })?;
             let logical = tensor_byte_len(tensor.descriptor())?;
-            let host = &mut self.tensors[tensor.id].memory;
+            let host = self.tensors.buffer_mut(tensor);
             if host.len() < logical {
                 return Err(Error::GraphDispatchError {
                     source: format!(
@@ -357,15 +294,7 @@ impl<'context> MLBackendContext<'context> for BurnContext {
         tensor: &mut MLTensor,
         new_shape: &[u64],
     ) -> crate::error::Result<()> {
-        let mut new_desc = tensor.descriptor().clone();
-        new_desc.set_shape(new_shape.to_vec());
-        let new_bytes = tensor_byte_len(&new_desc)?;
-        let host = &mut self.tensors[tensor.id].memory;
-        if new_bytes > host.len() {
-            host.resize(new_bytes, 0u8);
-        }
-        tensor.descriptor = new_desc;
-        Ok(())
+        self.tensors.resize(tensor, new_shape)
     }
 
     fn rustnn_set_tensor_capacity(
@@ -373,11 +302,7 @@ impl<'context> MLBackendContext<'context> for BurnContext {
         tensor: &mut MLTensor,
         max_shape: &[u64],
     ) -> crate::error::Result<()> {
-        let mut descriptor = tensor.descriptor().clone();
-        descriptor.set_shape(max_shape.to_vec());
-        let new_bytes = tensor_byte_len(&descriptor)?;
-        self.tensors[tensor.id].memory = vec![0u8; new_bytes.max(1)];
-        Ok(())
+        self.tensors.set_capacity(tensor, max_shape)
     }
 }
 

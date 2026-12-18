@@ -1,5 +1,5 @@
-//! Persistent on-disk caches used by backends (currently TensorRT engines and its runtime
-//! cache).
+//! Persistent on-disk caches used by backends for the artifacts they compile, such as
+//! TensorRT engines and their runtime cache.
 //!
 //! Entries live under `<platform cache dir>/rustnn/<category>/<key>`, for example
 //! `~/.cache/rustnn/trtx` on Linux or `%LOCALAPPDATA%\rustnn\trtx` on Windows. Writes go
@@ -167,6 +167,15 @@ impl<'cache> PersistentCache<'cache> for SimpleFileCache {
 
 /// Cache used when the `zstd-cache-compression` feature is off.
 pub type DefaultCache = SimpleFileCache;
+
+/// The cache a backend keeps compiled artifacts in: [`ZstdCompressedFileCache`] with the
+/// `zstd-cache-compression` feature, [`SimpleFileCache`] without it.
+#[cfg(feature = "zstd-cache-compression")]
+pub type ArtifactCache = ZstdCompressedFileCache;
+/// The cache a backend keeps compiled artifacts in: `ZstdCompressedFileCache` with the
+/// `zstd-cache-compression` feature, [`SimpleFileCache`] without it.
+#[cfg(not(feature = "zstd-cache-compression"))]
+pub type ArtifactCache = SimpleFileCache;
 
 /// One zstd-compressed file per key (`<key>.zstd`).
 #[cfg(feature = "zstd-cache-compression")]

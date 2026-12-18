@@ -30,7 +30,7 @@ exclude = [
 
 # docs.rs builds with the backends that compile on Linux so their APIs appear in the docs.
 [package.metadata.docs.rs]
-features = ["onnx-runtime", "trtx-runtime", "cann-runtime", "burn-cpu-runtime", "dynamic-inputs"]
+features = ["onnx-runtime", "trtx-runtime", "migraphx-runtime", "cann-runtime", "burn-cpu-runtime", "dynamic-inputs"]
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [
@@ -60,6 +60,8 @@ coreml-export = ["coreml-converter", "dep:mlmodelc-export"]
 litert-runtime = ["litert-converter", "dep:litert", "dep:litert-sys"]
 onnx-runtime = ["onnx-converter", "ort", "ndarray"]
 trtx-runtime = ["trtx-converter", "dep:cudarc", "zstd-cache-compression"]
+# MIGraphX is loaded at run time (`MIGRAPHX_DYLIB_PATH`), so this builds without ROCm.
+migraphx-runtime = ["onnx-converter", "dep:libloading"]
 
 # test feature for validation of RTX runtime
 trtx-enterprise = ["trtx-runtime", "trtx/enterprise"]
