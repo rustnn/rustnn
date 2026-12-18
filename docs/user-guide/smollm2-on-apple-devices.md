@@ -1,12 +1,15 @@
 # SmolLM2 on Apple devices
 
-`examples/smollm2_coreml.rs` runs `HuggingFaceTB/SmolLM2-135M-Instruct` through `MLContext` on
+`examples/smollm2.rs` runs `HuggingFaceTB/SmolLM2-135M-Instruct` through `MLContext` on
 Core ML, starting from the published checkpoint. This page is the whole path: download, author
 the graph, run it on a Mac, then on an iPhone and an Apple Watch, and compare your receipt with
 the reference runs at the end.
 
 Nothing here needs Python packages, an ONNX export or a prebuilt model. The example reads
 `model.safetensors`, quantizes the weights and records the graph with `MLGraphBuilder`.
+
+The same example runs on the other backends; [SmolLM2 on any backend](smollm2.md) covers
+conversations, ONNX Runtime on Linux and how the code is laid out.
 
 ## What the example builds
 
@@ -24,7 +27,7 @@ position, and returns the logits.
   default) or bound as tensors (`--carry tensors`); see
   [Carrying recurrent state inside the model](../integration/coreml.md#carrying-recurrent-state-inside-the-model).
 
-`examples/smollm2_coreml/author.rs` has the graph and the quantization recipe, with unit tests.
+`examples/smollm2/author.rs` has the graph and the quantization recipe, with unit tests.
 
 ## 1. Get the checkpoint
 
@@ -43,7 +46,7 @@ shasum -a 256 model.safetensors
 ```bash
 cargo run --release --no-default-features \
   --features native-examples,coreml-runtime,coreml-export,dynamic-inputs \
-  --example smollm2_coreml -- --checkpoint smollm2 --bundle smollm2-bundle
+  --example smollm2 -- --checkpoint smollm2 --bundle smollm2-bundle
 ```
 
 `--checkpoint` authors `smollm2-bundle/model.webnn`, `model.safetensors` (142 MB) and a copy of
@@ -54,7 +57,7 @@ receipt is printed as JSON and, with `--receipt FILE`, written to a file:
 |---|---|
 | `buildSeconds` | `MLContext::rustnn_build_graph`: conversion, compile or export, and load |
 | `tokensPerSecond` | Decode rate over the generated tokens, one dispatch per token |
-| `peakResidentBytes` | `ru_maxrss` of the process at the end of the run |
+| `peakResidentBytes` | `ru_maxrss` of the process at the end of the run (on Windows, the peak working set) |
 | `footprintBytes`, `peakFootprintBytes` | Physical footprint now and its lifetime peak, the figure iOS and watchOS hold an app to; also recorded after the graph load and after the build |
 | `tokenHash` | FNV-1a over the prompt and generated token ids |
 | `text` | The decoded reply |
@@ -62,12 +65,12 @@ receipt is printed as JSON and, with `--receipt FILE`, written to a file:
 To compare with the reference runs, use the fixed prompt and plain greedy decoding:
 
 ```bash
-... --example smollm2_coreml -- --bundle smollm2-bundle \
+... --example smollm2 -- --bundle smollm2-bundle \
   --prompt-ids 1,9690,198,2683,359,253,5356,29,11181,351,4226 \
   --repetition-penalty 1.0 --ignore-end-of-turn --max-new-tokens 64
 ```
 
-Other switches: `--carry state|tensors`, `--units cpu|gpu|npu`, `--route auto|native|export`,
+Other switches: `--carry auto|state|tensors`, `--device cpu|gpu|npu`, `--route auto|native|export`,
 `--cache DIR` (compiled-bundle cache), `--window N` and `--layers N` (authoring only),
 `--prompt TEXT`, `--repetition-penalty`. `--help` lists them.
 
@@ -82,10 +85,10 @@ profile that covers your bundle identifier and device.
 rustup target add aarch64-apple-ios
 IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo build --release --target aarch64-apple-ios \
   --no-default-features --features native-examples,coreml-runtime,coreml-export,dynamic-inputs \
-  --example smollm2_coreml_device
+  --example smollm2_device
 
 python3 scripts/apple_device_app.py package --platform ios \
-  --library target/aarch64-apple-ios/release/examples/libsmollm2_coreml_device.a \
+  --library target/aarch64-apple-ios/release/examples/libsmollm2_device.a \
   --data smollm2-bundle --bundle-id com.example.smollm2 \
   --team TEAMID --identity "Apple Development: Your Name (XXXXXXXXXX)" \
   --profile your.mobileprovision --out build/ios
@@ -108,7 +111,7 @@ rustup target add aarch64-apple-watchos
 WATCHOS_DEPLOYMENT_TARGET=11.0 CFLAGS_aarch64_apple_watchos=-DCFG_TARGET_OS_ios \
   cargo build --release --target aarch64-apple-watchos \
   --no-default-features --features native-examples,coreml-runtime,coreml-export,dynamic-inputs \
-  --example smollm2_coreml_device
+  --example smollm2_device
 ```
 
 - `CFLAGS_aarch64_apple_watchos=-DCFG_TARGET_OS_ios` is for the `psm` crate, a dependency of
@@ -171,4 +174,55 @@ What to expect when your numbers differ:
   replies after the first tokens. Both are coherent. Float16 kernels differ between
   processors, and a penalized near-tie can go either way; the fixed prompt above agrees on
   every device listed.
-- GPU and Neural Engine requests (`--units gpu|npu`) are accepted but were not measured here.
+- `--device gpu|npu` sets Core ML's compute-unit policy. The runs of 2026-12-18 below include
+  both requests.
+
+## Reference runs, 2026-12-18
+
+The same bundle, fixed prompt and 64 greedy tokens as above, one run per row. The bundle that
+`examples/smollm2` authors is byte for byte the one `examples/smollm2_coreml` authored, so the
+hashes carry over.
+
+CPU:
+
+| Device | Carry, route | Build | Rate | Peak resident | Token hash |
+|---|---|---|---|---|---|
+| iPhone XS Max (A12), iOS 18.7.10 | state, auto | 4.2 s | 23 tok/s | 836 MiB | `2db53a2d95685f0b` |
+| | tensors, export | 2.9 s | 23 tok/s | 851 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 9.9 s | 19 tok/s | 853 MiB | `2db53a2d95685f0b` |
+| iPhone SE 2nd gen (A13), iOS 26.7.1 | state, auto | 6.2 s | 43 tok/s | 676 MiB | `2db53a2d95685f0b` |
+| | tensors, export | 4.3 s | 42 tok/s | 871 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 8.2 s | 23 tok/s | 827 MiB | `e2b450fbb2d994c6` |
+| iPhone 12 (A14), iOS 26.5 | state, auto | 4.2 s | 78 tok/s | 771 MiB | `2db53a2d95685f0b` |
+| | tensors, export | 3.5 s | 65 tok/s | 729 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 7.2 s | 25 tok/s | 840 MiB | `e2b450fbb2d994c6` |
+| iPhone 16 Pro Max, iOS 27.3 | state, auto | 2.5 s | 141 tok/s | 798 MiB | `2db53a2d95685f0b` |
+| | tensors, export | 1.4 s | 113 tok/s | 774 MiB | `2db53a2d95685f0b` |
+| | tensors, auto | 4.7 s | 40 tok/s | 877 MiB | `e2b450fbb2d994c6` |
+
+GPU and Neural Engine requests with state carry. "Loaded with" is the compute-unit policy
+Core ML reports for the loaded model:
+
+| Device | `--device` | Loaded with | Build | Rate | Peak resident | Token hash |
+|---|---|---|---|---|---|---|
+| iPhone XS Max (A12), iOS 18.7.10 | `gpu` | `CPU_AND_GPU` | 23.7 s | 8 tok/s | 1109 MiB | `2db53a2d95685f0b` |
+| | `npu` | `CPU_AND_NE` | 23.2 s | 15 tok/s | 931 MiB | `2db53a2d95685f0b` |
+| iPhone SE 2nd gen (A13), iOS 26.7.1 | `gpu` | `CPU_AND_GPU` | 21.4 s | 19 tok/s | 979 MiB | `2db53a2d95685f0b` |
+| | `npu` | `CPU_AND_NE` | 19.6 s | 20 tok/s | 884 MiB | `e2b450fbb2d994c6` |
+| iPhone 12 (A14), iOS 26.5 | `gpu` | `CPU_AND_GPU` | 3.7 s | 47 tok/s | 640 MiB | `2db53a2d95685f0b` |
+| | `npu` | | | crashes | | |
+| iPhone 16 Pro Max, iOS 27.3 | `gpu` | `CPU_AND_GPU` | 2.3 s | 101 tok/s | 1943 MiB | `2db53a2d95685f0b` |
+| | `npu` | `CPU_AND_NE` | 3.8 s | 143 tok/s | 1044 MiB | `2db53a2d95685f0b` |
+
+No request decodes this graph faster than the CPU. On the A12 and the A13 both also build
+three to six times slower. On the iPhone 16 Pro Max the Neural Engine request matches the CPU
+rate.
+
+On the iPhone 12 with iOS 26.5 the `npu` request ends in a segmentation fault inside
+`BNNSGraphContextExecute_v2` (libBNNS, called by Core ML's `BnnsCpuInferenceOperation`) while
+decoding, in two runs out of two. The other requests on that phone, and `npu` on the other
+phones, complete.
+
+The four-turn conversation of [SmolLM2 on any backend](smollm2.md#a-conversation) runs on all
+four phones: the second reply names the robot of the first, and the fourth summarizes the
+conversation.
