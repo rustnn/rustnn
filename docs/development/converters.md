@@ -98,6 +98,9 @@ Rules that hold for every converter:
 - `IDequantizeLayer` cannot take `uint8`; unsigned `dequantizeLinear` uses the manual
   multiply path.
 - Integer broadcast uses a stride-0 slice (as `expand` does); `IResizeLayer` rejects integers.
+- Instance and layer normalization use Normalization V2 with identically shaped scale and bias
+  tensors, reshaped to the input rank for unidirectional broadcasting. Arg-min/max use TopK
+  with explicit `int32` indices before converting to the requested WebNN output type.
 - Constants are refittable and set after the build; constants that TensorRT folds away (unused,
   or feeding only casts and certain data types) are excluded from refit (`unused_constant_operand_ids`,
   `constant_only_feeds_casts`). Refit failures raise `TrtxError::ConstantRefitFailed` with the
