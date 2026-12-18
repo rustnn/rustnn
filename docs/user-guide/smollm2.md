@@ -60,6 +60,34 @@ window. It is fixed when the bundle is authored:
 
 The stored weights are the same 8-bit values either way, so the bundle size barely changes.
 
+## MIGraphX on an AMD GPU
+
+With the `migraphx-runtime` feature and [MIGraphX](../integration/migraphx.md) installed, the
+same bundle runs on an AMD GPU. The GPU computes in float16, so the default precision is the
+faster one here:
+
+```bash
+export MIGRAPHX_DYLIB_PATH=/path/to/libmigraphx_c.so
+cargo run --release --features native-examples,migraphx-runtime --example smollm2 -- \
+  --bundle smollm2-bundle --device gpu --cache smollm2-cache
+```
+
+MIGraphX generates GPU kernels when the graph is built, which takes seconds. `--cache` keeps
+what the backend compiled for the next run. Core ML writes its compiled bundles to the
+directory given; MIGraphX stores its programs in rustnn's own cache directory
+(`~/.cache/rustnn/migraphx` on Linux), 314 MiB for the float16 graph.
+
+Reference run, 2026-12-18: the machine of the ONNX Runtime run below with its Radeon 8060S,
+ROCm 10.2.0 and MIGraphX 2.19, the fixed prompt, 64 tokens, median of five runs.
+
+| Bundle | Build | Build from the cache | Decode | Token hash |
+|---|---|---|---|---|
+| `--precision f16` | 13.7 s | 1.5 s | 353 tok/s | `2db53a2d95685f0b` |
+| `--precision f32` | 17.4 s | 2.1 s | 191 tok/s | `2db53a2d95685f0b` |
+
+The run that fills the cache builds in 15.1 s and 19.6 s. From process start to the end of the
+float16 reply, a run takes 14.4 s without the cache and 2.1 s with it.
+
 ## A conversation
 
 Each `--prompt` is one turn. The model answers it with the earlier turns in context, and a

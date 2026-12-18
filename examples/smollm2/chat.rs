@@ -82,7 +82,9 @@ pub struct Target {
     /// Core ML: how the model is compiled.
     #[arg(long, value_enum, default_value = "auto")]
     pub route: Route,
-    /// Core ML: directory for the compiled-bundle cache; a second run with it skips compilation.
+    /// Keep what the backend compiles, so a second run skips compilation. Core ML writes its
+    /// compiled bundles to this directory. MIGraphX keeps its programs in rustnn's own cache
+    /// directory, whatever path is given here.
     #[arg(long)]
     pub cache: Option<PathBuf>,
 }
@@ -101,6 +103,7 @@ impl Target {
         };
         rustnn.coreml.compiled_bundle_cache = self.cache.clone();
         rustnn.coreml.carried_state_pairs = state.to_vec();
+        rustnn.migraphx.program_caching = self.cache.is_some();
         // ONNX Runtime: dequantize the weights once at build time, not on every token.
         rustnn.ort.graph_optimization = OrtGraphOptimization::Extended;
         // The WebNN hints: not accelerated is the CPU, accelerated is the GPU, and

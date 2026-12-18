@@ -103,22 +103,32 @@ the full suite takes six and a half minutes on the machine of the reference run 
 
 ## Reference run
 
-2026-12-17, Framework Desktop with an AMD Ryzen AI Max+ 395 and Radeon 8060S (`gfx1151`),
-Ubuntu 26.04.1, kernel 7.0.0-48, amdgpu-dkms 6.19.4, ROCm 10.2.0, MIGraphX 2.19 built from tag
-`rocm-10.2`. The graph is the SmolLM2-135M decode step of `examples/smollm2_coreml/author.rs`
-(8-bit weights dequantized in the graph), 2000 tokens decoded one per `dispatch` with the
-key/value window bound as tensors. Median of five runs; socket power is the amdgpu `hwmon`
-`power1_average` (PPT) sampled at 20 Hz while decoding, against about 9 W idle. The machine was
-shared.
+2026-12-17 (cached builds 2026-12-18), Framework Desktop with an AMD Ryzen AI Max+ 395 and
+Radeon 8060S (`gfx1151`), Ubuntu 26.04.1, kernel 7.0.0-48, amdgpu-dkms 6.19.4, ROCm 10.2.0,
+MIGraphX 2.19 built from tag `rocm-10.2`. The graph is the SmolLM2-135M decode step of
+`examples/smollm2` ([SmolLM2 on any backend](../user-guide/smollm2.md); 8-bit weights
+dequantized in the graph), 2000 tokens decoded one per `dispatch` with the key/value window
+bound as tensors. Median of five runs; socket power is the amdgpu `hwmon` `power1_average`
+(PPT) sampled at 20 Hz while decoding, against about 9 W idle. The machine was shared.
 
 | Backend, working precision | Decode | Graph build | Socket power, mean / peak | Energy per token |
 |---|---|---|---|---|
-| MIGraphX GPU, float16 | 337 tok/s | 13.7 s (1.7 s from the program cache) | 63 W / 70 W | 0.19 J |
-| MIGraphX GPU, float32 | 182 tok/s | 17.5 s | 62 W / 73 W | 0.34 J |
+| MIGraphX GPU, float16 | 337 tok/s | 13.7 s (1.5 s from the program cache) | 63 W / 70 W | 0.19 J |
+| MIGraphX GPU, float32 | 182 tok/s | 17.5 s (2.1 s from the program cache) | 62 W / 73 W | 0.34 J |
 | ONNX Runtime CPU, float32, graph optimization on | 54 tok/s | 1.3 s | 110 W / 118 W | 2.0 J |
 | ONNX Runtime CPU, float16 | 2.2 tok/s | 0.6 s | 89 W / 103 W | 42 J |
 
 In float32 the GPU and the CPU produced the same 2011 tokens in all ten runs.
+
+Each row is one command, with `--backend onnx --device cpu` for the ONNX Runtime rows and
+`--cache DIR` for the cached builds:
+
+```bash
+cargo run --release --features native-examples,onnx-runtime,migraphx-runtime --example smollm2 -- \
+  --bundle smollm2-bundle --backend migraphx --device gpu \
+  --prompt-ids 1,9690,198,2683,359,253,5356,29,11181,351,4226 \
+  --repetition-penalty 1.0 --ignore-end-of-turn --max-new-tokens 2000
+```
 
 What the backend costs: the process holds 2.4 GiB of host memory and 0.6 GiB of GPU memory for
 the float16 graph (ONNX Runtime: 4.1 GiB with graph optimization on, 0.9 GiB without); the
