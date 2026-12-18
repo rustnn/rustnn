@@ -642,18 +642,24 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for MigraphxBuilde
                 .into());
             }
         }
-        // MIGraphX's GPU `scatternd` kernel does not wrap negative indices: it writes out of
-        // bounds, which faults the device and fails everything the process does afterwards.
-        // The indices are usually only known at dispatch, so the operation is refused.
-        if graph_info
-            .operations
-            .iter()
-            .any(|operation| operation.op_type() == "scatterND")
-        {
+        // MIGraphX compiles for static shapes and binds an unbound symbolic dimension to 1.
+        // Such a program would reject every tensor of another size at dispatch.
+        if let Some(name) = graph_info.operands.iter().find_map(|operand| {
+            operand
+                .descriptor
+                .shape
+                .iter()
+                .find_map(|dimension| match dimension {
+                    crate::graph::Dimension::Dynamic(dynamic) => Some(dynamic.name.clone()),
+                    crate::graph::Dimension::Static(_) => None,
+                })
+        }) {
             return Err(Error::GraphBuildError {
-                source: "scatterND is not supported on MIGraphX: its GPU kernel writes out of \
-                         bounds for negative indices"
-                    .into(),
+                source: format!(
+                    "MIGraphX compiles for static shapes, and the graph has the dynamic \
+                     dimension `{name}`"
+                )
+                .into(),
             });
         }
         let graph = MigraphxGraph::build(&graph_info, self.program_caching)

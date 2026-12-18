@@ -98,8 +98,8 @@ cargo check --features migraphx-runtime --all-targets     # what CI runs
 ```
 
 There is no AMD GPU runner in CI; CI compiles the backend. The integration tests return
-early where MIGraphX or the GPU is missing. MIGraphX compiles kernels for every WPT trial, so
-the full suite takes hours; use `make test-wpt-op` while iterating.
+early where MIGraphX or the GPU is missing. MIGraphX compiles kernels for every WPT trial;
+the full suite takes six and a half minutes on the machine of the reference run below.
 
 ## Reference run
 
@@ -125,6 +125,20 @@ the float16 graph (ONNX Runtime: 4.1 GiB with graph optimization on, 0.9 GiB wit
 MIGraphX and ROCm libraries it loads are about 1.3 GiB on disk, against 28 MiB for ONNX
 Runtime's CPU library; and the cached program of this graph is 314 MiB.
 
+A convolutional model on the same machine, 2026-12-18: ResNet-50 from the ONNX model zoo
+(`resnet50_Opset16.onnx`, converted with [onnx2webnn](https://github.com/rustnn/onnx2webnn)),
+one 224x224 image per `dispatch`, measured with `examples/resnet50_webnn_rust.rs --bench`
+(3000 timed dispatches on the GPU, 400 on the CPU). Median of three runs:
+
+| Backend | Latency, mean | Latency, p99 | Graph build | Socket power, mean / peak | Energy per image |
+|---|---|---|---|---|---|
+| MIGraphX GPU | 3.9 ms | 4.0 ms | 16 s | 89 W / 102 W | 0.35 J |
+| ONNX Runtime CPU | 14.2 ms | 21 ms | 0.13 s | 109 W / 123 W | 1.6 J |
+
+Both report the same five classes and probabilities for `examples/images/test.jpg`. The GPU
+holds 0.5 GiB for this graph. ONNX Runtime's graph optimization level does not change its
+latency here (14.3 ms with `Extended`).
+
 ## Limitations
 
 - Operator coverage is the intersection of what the ONNX converter emits and what
@@ -132,19 +146,23 @@ Runtime's CPU library; and the cached program of this graph is 314 MiB.
   `tests/wpt_conformance/migraphx_expected_failures.txt` lists the WPT cases that fail. The
   generated operator support report has no MIGraphX column, because the lowering is the
   ONNX converter's.
-- `scatterND` is refused when the graph is built. With MIGraphX 2.19 the GPU kernel writes out
-  of bounds for negative indices, which faults the device and fails every later call in the
-  process.
-- Shapes are static. `dispatch` rejects a tensor whose byte size differs from the compiled
-  parameter, and graphs with `Dimension::Dynamic` inputs were not tried.
+- MIGraphX up to 2.19 writes out of bounds for a negative `ScatterND` index on its GPU
+  target, which faults the device and fails every later call in the process
+  (fixed after 2.19 by ROCm/AMDMIGraphX#5527). rustnn is not affected: the ONNX converter
+  wraps `scatterND` indices before the scatter.
+- Shapes are static. A graph with a `Dimension::Dynamic` is refused when it is built:
+  MIGraphX would bind the dimension to 1 and the program would reject every tensor of another
+  size. `dispatch` rejects a tensor whose byte size differs from the compiled parameter.
 - One GPU: the one MIGraphX's `gpu` target selects. There is no device index.
 - `bfloat16` and `float8e4m3` operands are rejected when the graph is built.
 - With MIGraphX 2.19 (ROCm 10.2), repeated runs of the same graph on the same inputs differ
   in the last bits of their results, at the rounding scale of the working precision. On a
   language model the logits moved by up to 0.026 in float16 and 0.00005 in float32, which is
   less than the difference to ONNX Runtime on the CPU, but enough for a greedy decoder to pick
-  another token at a near-tie. `MIGRAPHX_DISABLE_MLIR=1` makes results bit-reproducible at
-  some cost in speed. MIGraphX 2.14 (ROCm 7.1) was bit-reproducible as it is.
+  another token at a near-tie. `MIGRAPHX_DISABLE_MLIR=1` makes results bit-reproducible. In
+  the reference run above it lowers the decode rate from 337 to 237 tok/s in float16 and from
+  183 to 158 tok/s in float32, and a build takes 50 s instead of 13 to 17 s. MIGraphX 2.14
+  (ROCm 7.1) was bit-reproducible as it is.
 - Graph builds are slow compared with ONNX Runtime, seconds to minutes for a language
   model depending on the MIGraphX version; use the program cache for graphs that are
   built repeatedly.

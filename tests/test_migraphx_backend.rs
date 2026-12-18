@@ -195,22 +195,75 @@ fn a_cached_program_computes_what_the_compiled_one_did() {
     }
 }
 
-/// scatterND can fault the GPU on MIGraphX, so the backend refuses it at build time.
+/// MIGraphX 2.19 writes out of bounds for a negative scatterND index, which faults the GPU
+/// for the rest of the process. The ONNX converter wraps the indices, so they are safe here.
 #[test]
-fn scatter_nd_is_refused_when_the_graph_is_built() {
+fn scatter_nd_counts_negative_indices_from_the_end() {
     let Some(mut context) = context() else { return };
     let mut builder = MLGraphBuilder::new(&mut context).unwrap();
     let input = constant(&mut builder, &[4], &[0.0; 4]);
-    let indices = builder
-        .input(
-            "indices",
-            &MLOperandDescriptor::new(MLOperandDataType::Int32, vec![1, 1]),
-        )
-        .unwrap();
-    let updates = constant(&mut builder, &[1], &[1.0]);
+    let indices_descriptor = MLOperandDescriptor::new(MLOperandDataType::Int32, vec![2, 1]);
+    let indices = builder.input("indices", &indices_descriptor).unwrap();
+    let updates = constant(&mut builder, &[2], &[7.0, 9.0]);
     let y = builder.scatter_nd(input, indices, updates).unwrap();
-    let error = builder
-        .build(&MLNamedOperands::from([("y", y)]))
-        .unwrap_err();
-    assert!(error.to_string().contains("scatterND"), "{error}");
+    let mut graph = builder.build(&MLNamedOperands::from([("y", y)])).unwrap();
+
+    let indices = context
+        .create_tensor(&MLTensorDescriptor::new(MLOperandDataType::Int32, vec![2, 1]).to_writable())
+        .unwrap();
+    let output = tensor(&mut context, &[4], &[]);
+    for (values, expected) in [
+        ([-1i32, 0], [9.0, 0.0, 0.0, 7.0]),
+        ([-4, 3], [7.0, 0.0, 0.0, 9.0]),
+    ] {
+        context.write_tensor(&indices, &values).unwrap();
+        context
+            .dispatch(
+                &mut graph,
+                &MLNamedTensors::from([("indices", &indices)]),
+                &MLNamedTensors::from([("y", &output)]),
+            )
+            .unwrap();
+        assert_eq!(read(&mut context, &output, 4), expected);
+    }
+}
+
+/// MIGraphX compiles for static shapes and binds an unbound symbolic dimension to 1, so a
+/// graph with a dynamic dimension would build and then reject every tensor of another size.
+#[test]
+fn a_dynamic_dimension_is_refused_when_the_graph_is_built() {
+    use rustnn::graph::{
+        DataType, Dimension, DynamicDimension, GraphInfo, Operand, OperandDescriptor, OperandKind,
+    };
+    use rustnn::operators::Operation;
+    let Some(mut context) = context() else { return };
+    let operand = |kind, name: &str| Operand {
+        kind,
+        name: Some(name.into()),
+        descriptor: OperandDescriptor {
+            data_type: DataType::Float32,
+            shape: vec![Dimension::Dynamic(DynamicDimension {
+                name: "length".into(),
+                max_size: 6,
+            })],
+            pending_permutation: vec![],
+        },
+    };
+    let error = context
+        .rustnn_build_graph(GraphInfo {
+            operands: vec![
+                operand(OperandKind::Input, "x"),
+                operand(OperandKind::Output, "y"),
+            ],
+            input_operands: vec![0],
+            output_operands: vec![1],
+            operations: vec![Operation::Relu {
+                input: 0,
+                options: None,
+                outputs: vec![1],
+            }],
+            ..Default::default()
+        })
+        .expect_err("a dynamic dimension builds");
+    assert!(error.to_string().contains("dynamic"), "{error}");
 }
