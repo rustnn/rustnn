@@ -670,6 +670,12 @@ pub enum GraphError {
     /// Shape inference failed: `reason`.
     #[error("shape inference failed: {reason}")]
     ShapeInferenceFailed { reason: String },
+    /// Axis `axis` is outside the valid range for `rank`.
+    #[error("Axis {axis} out of bounds for rank {rank}")]
+    AxisOutOfBounds { axis: u32, rank: usize },
+    /// An axis list contains `axis` more than once.
+    #[error("Duplicate axis {axis}")]
+    DuplicateAxis { axis: u32 },
     /// Graph uses dynamic dimensions but the `dynamic-inputs` feature is not enabled.
     #[error("graph uses dynamic dimensions but the `dynamic-inputs` feature is not enabled")]
     DynamicInputsFeatureDisabled,
