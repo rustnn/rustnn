@@ -53,10 +53,15 @@ use webnn_onnx_utils::{
 const ONNX_IR_VERSION: i64 = 9;
 const ONNX_OP_SET_VERSION: i64 = 19;
 
-/// Append each initializer's `raw_data` into one external blob and point tensors at it (ONNX external data).
+/// Initializers below this size stay in the `ModelProto`. Scalars, axes and shape vectors
+/// are a few bytes each, and an external slice costs a whole page of padding.
+const ONNX_EXTERNAL_DATA_MIN_BYTES: usize = 1024;
+
+/// Append each large initializer's `raw_data` into one external blob and point tensors at it (ONNX external data).
 ///
-/// Tensors using `int32_data` / `float_data` / `int64_data` are left unchanged. Only non-empty `raw_data`
-/// is moved so large weight tensors leave the main `ModelProto`.
+/// Tensors using `int32_data` / `float_data` / `int64_data` are left unchanged, and so is `raw_data`
+/// shorter than [`ONNX_EXTERNAL_DATA_MIN_BYTES`]. The rest is moved so large weight tensors leave the
+/// main `ModelProto`.
 fn onnx_pack_external_initializer_raw_data(initializers: &mut [TensorProto]) -> Option<Vec<u8>> {
     // Align each tensor's external slice to a page boundary. This is not required by ONNX; it can help
     // mmap / large sequential file I/O patterns and some runtimes that prefer aligned tensor views.
@@ -64,7 +69,7 @@ fn onnx_pack_external_initializer_raw_data(initializers: &mut [TensorProto]) -> 
     let mut blob: Vec<u8> = Vec::new();
     let mut any = false;
     for tensor in initializers.iter_mut() {
-        if tensor.raw_data.is_empty() {
+        if tensor.raw_data.len() < ONNX_EXTERNAL_DATA_MIN_BYTES {
             continue;
         }
         let pad = (ALIGN - (blob.len() % ALIGN)) % ALIGN;
@@ -10098,8 +10103,16 @@ impl crate::converters::GraphConverter for OnnxConverter {
         if let Some(out_dir) = std::env::var_os("RUSTNN_ONNX_DUMP_DIR") {
             let out_dir = std::path::PathBuf::from(out_dir);
             let out_path = out_dir.join("debug_webnn_onnx.onnx");
-            match std::fs::create_dir_all(&out_dir).and_then(|()| std::fs::write(&out_path, &data))
-            {
+            // The model names its external weights by a relative path, so they go next to it.
+            let written = std::fs::create_dir_all(&out_dir)
+                .and_then(|()| std::fs::write(&out_path, &data))
+                .and_then(|()| match &weights_data {
+                    Some(weights) => {
+                        std::fs::write(out_dir.join(ONNX_EXTERNAL_WEIGHTS_FILENAME), weights)
+                    }
+                    None => Ok(()),
+                });
+            match written {
                 Ok(()) => info!("Wrote ONNX model to {}", out_path.display()),
                 Err(e) => warn!("Failed to write ONNX model to {}: {e}", out_path.display()),
             }
@@ -10166,6 +10179,39 @@ mod tests {
 
     fn s(shape: &[u32]) -> Vec<Dimension> {
         crate::graph::to_dimension_vector(shape)
+    }
+
+    #[test]
+    fn only_large_initializers_move_to_the_external_blob() {
+        let tensor = |bytes: usize| TensorProto {
+            raw_data: vec![7u8; bytes],
+            ..Default::default()
+        };
+        // A scalar and a tensor just under the limit stay inline.
+        let mut small = [tensor(4), tensor(ONNX_EXTERNAL_DATA_MIN_BYTES - 1)];
+        assert!(onnx_pack_external_initializer_raw_data(&mut small).is_none());
+        assert_eq!(small[0].raw_data.len(), 4);
+        assert!(small.iter().all(|t| t.external_data.is_empty()));
+
+        let mut mixed = [
+            tensor(4),
+            tensor(ONNX_EXTERNAL_DATA_MIN_BYTES),
+            tensor(5000),
+        ];
+        let blob = onnx_pack_external_initializer_raw_data(&mut mixed).unwrap();
+        assert_eq!(mixed[0].raw_data.len(), 4);
+        assert!(mixed[1].raw_data.is_empty() && mixed[2].raw_data.is_empty());
+        let slice = |t: &TensorProto| {
+            let field = |key: &str| {
+                let entry = t.external_data.iter().find(|e| e.key == key).unwrap();
+                entry.value.parse::<usize>().unwrap()
+            };
+            (field("offset"), field("length"))
+        };
+        // Each slice starts on a page boundary.
+        assert_eq!(slice(&mixed[1]), (0, ONNX_EXTERNAL_DATA_MIN_BYTES));
+        assert_eq!(slice(&mixed[2]), (4096, 5000));
+        assert_eq!(blob.len(), 4096 + 5000);
     }
 
     #[test]

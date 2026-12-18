@@ -114,7 +114,7 @@
 //! | Variable | Effect |
 //! |---|---|
 //! | `RUST_LOG` | Log and span filter; off unless set (`info` prints the selected backend, `rustnn=debug` adds conversion diagnostics, tensor feed details and per-call spans) |
-//! | `RUSTNN_ONNX_DUMP_DIR` | When set, writes the converted ONNX model to `debug_webnn_onnx.onnx` in this directory |
+//! | `RUSTNN_ONNX_DUMP_DIR` | When set, writes the converted ONNX model to `debug_webnn_onnx.onnx` in this directory, with its external weights (`rustnn_external_weights.data`) when it has any |
 //! | `RUSTNN_TRTX_LOG_VERBOSITY` | TensorRT logger filter: `internal_error`, `error`, `warning`, `info` or `verbose` |
 //! | `TRTX_JSON_DUMP_PATH` | Directory for per-engine TensorRT layer dumps |
 //! | `ORT_DYLIB_PATH` | Path of the ONNX Runtime shared library loaded by `ort` |

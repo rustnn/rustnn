@@ -337,7 +337,7 @@ inference.
 
 | Backend | Dump | Inspect |
 |---|---|---|
-| ONNX Runtime | `RUSTNN_ONNX_DUMP_DIR=<dir>` writes each converted model to `debug_webnn_onnx.onnx` (overwriting the previous dump) | `python -c "import onnx; print(onnx.load('<file>'))"` or Netron |
+| ONNX Runtime | `RUSTNN_ONNX_DUMP_DIR=<dir>` writes each converted model to `debug_webnn_onnx.onnx` and its external weights, when it has any, to `rustnn_external_weights.data` (overwriting the previous dump) | `python -c "import onnx; print(onnx.load('<file>'))"` or Netron |
 | TensorRT-RTX | `TRTX_JSON_DUMP_PATH=<dir>` writes the layer graph of each engine; `RUSTNN_TRTX_LOG_VERBOSITY=verbose` for the builder log | look for the layer that consumes the operand; Myelin-fused layers print as `__myl_...` |
 | CoreML | `ConvertedGraph::data` and `weights_data` | `coremltools` or Xcode |
 | LiteRT | Write `ConvertedGraph::data` to `model.tflite` | `flatc --json` with `protos/tflite/schema.fbs`, or the TFLite visualizer |
