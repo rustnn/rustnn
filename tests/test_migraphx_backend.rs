@@ -267,3 +267,43 @@ fn a_dynamic_dimension_is_refused_when_the_graph_is_built() {
         .expect_err("a dynamic dimension builds");
     assert!(error.to_string().contains("dynamic"), "{error}");
 }
+
+/// HIP queues the zero fill of a new tensor on its default stream, and MIGraphX runs on a
+/// stream of its own. A tensor created right before `dispatch` must not be zeroed after the
+/// program has written it. Without the wait in `create_tensor` some results are all zeros
+/// here.
+#[test]
+fn an_output_created_right_before_dispatch_keeps_its_result() {
+    if context().is_none() {
+        return;
+    }
+    let zeroed = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                let mut context = context().unwrap();
+                let mut builder = MLGraphBuilder::new(&mut context).unwrap();
+                let x = builder
+                    .input("x", &MLOperandDescriptor::new(F32, vec![24]))
+                    .unwrap();
+                let y = builder.neg(x).unwrap();
+                let mut graph = builder.build(&MLNamedOperands::from([("y", y)])).unwrap();
+                let input = tensor(&mut context, &[24], &[1.0; 24]);
+                for _ in 0..500 {
+                    let output = tensor(&mut context, &[24], &[]);
+                    context
+                        .dispatch(
+                            &mut graph,
+                            &MLNamedTensors::from([("x", &input)]),
+                            &MLNamedTensors::from([("y", &output)]),
+                        )
+                        .unwrap();
+                    if read(&mut context, &output, 24) != [-1.0; 24] {
+                        zeroed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+    });
+    assert_eq!(zeroed.into_inner(), 0, "results lost to a late zero fill");
+}

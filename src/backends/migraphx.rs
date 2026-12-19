@@ -174,6 +174,10 @@ impl TensorBuffer for DeviceBuffer {
         hip("hipMalloc", unsafe { (api.Malloc)(&mut pointer, bytes) })?;
         let buffer = Self { pointer, bytes };
         hip("hipMemset", unsafe { (api.Memset)(pointer, 0, bytes) })?;
+        // `hipMemset` only queues the fill, on HIP's default stream. MIGraphX runs its
+        // kernels on a stream of its own, so without this wait the fill could land after a
+        // program had written the tensor and leave zeros in a fresh output.
+        hip("hipDeviceSynchronize", unsafe { (api.DeviceSynchronize)() })?;
         Ok(buffer)
     }
 
