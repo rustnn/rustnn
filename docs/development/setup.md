@@ -27,6 +27,7 @@ The default build needs no native runtime beyond the prerequisites above.
 | `coreml-runtime` | Xcode and system CoreML on macOS/iOS; see the [CoreML guide](../integration/coreml.md) for deployment requirements and the tvOS dependency caveat |
 | `coreml-export` | None beyond `protoc`: the pure-Rust `mlmodelc-export` crate writes `.mlmodelc` bundles on any host; see [Compile routes](../integration/coreml.md#compile-routes) |
 | `trtx-runtime`, `trtx-enterprise` | A compatible NVIDIA GPU and driver, CUDA 13.0, and a loadable TensorRT-RTX runtime |
+| `migraphx-runtime` | Nothing to build. To run: an AMD GPU with ROCm and a MIGraphX build with its C API (`MIGRAPHX_DYLIB_PATH`); see the [MIGraphX guide](../integration/migraphx.md) |
 | `litert-runtime` | `flatc` on `PATH` plus the native LiteRT library provisioned by `litert-sys`; WPT runs also configure its library search path |
 | `cann-runtime` | An OHOS/Ascend HiAI environment and `libcann_shim.so` (or `CANN_SHIM_PATH`) |
 | `webnn-runtime` with `webnn-wpt-tests` | The `wasm32-unknown-unknown` target; browser tests additionally need `wasm-pack`, Node.js, Chrome/Chromium, `curl`, and `unzip` |
@@ -74,9 +75,9 @@ Use the Makefile targets; they set feature flags and environment variables consi
 | `generate-operation-data-types`, `check-operation-data-types` | Generate `src/generated/operation_data_types.rs` from the cached spec; check for drift. Requires Python 3 and rustfmt; downloads the spec if missing |
 | `test-wpt` | WPT conformance on ONNX Runtime CPU |
 | `test-wpt-tolerance`, `test-wpt-tolerance-parity` | Backend-independent comparison regressions and direct upstream JavaScript-helper parity; the latter requires Node.js and a fetched WPT corpus and also runs after successful full ONNX/CoreML WPT targets |
-| `test-wpt-op OP=relu` | One operation; `WPT_BACKEND=onnx|trtx|litert|coreml` selects the backend |
-| `test-wpt-trtx`, `test-wpt-litert`, `test-wpt-coreml`, `test-wpt-cann` | Per-backend WPT runs (CANN cross-compiles and runs on the device over `hdc`); `test-wpt-report` and `test-wpt-coreml-report` also write the JSON report |
-| `wpt-sync-onnx`, `wpt-sync-trtx`, `wpt-sync-litert`, `wpt-sync-coreml`, `wpt-sync-cann` | Regenerate snapshots and expected-failure lists |
+| `test-wpt-op OP=relu` | One operation; `WPT_BACKEND=onnx|trtx|migraphx|litert|coreml` selects the backend |
+| `test-wpt-trtx`, `test-wpt-migraphx`, `test-wpt-litert`, `test-wpt-coreml`, `test-wpt-cann` | Per-backend WPT runs (CANN cross-compiles and runs on the device over `hdc`); `test-wpt-report` and `test-wpt-coreml-report` also write the JSON report |
+| `wpt-sync-onnx`, `wpt-sync-trtx`, `wpt-sync-migraphx`, `wpt-sync-litert`, `wpt-sync-coreml`, `wpt-sync-cann` | Regenerate snapshots and expected-failure lists |
 | `webnn-chromedriver`, `test-webnn-wpt-chrome`, `test-webnn-wpt-chrome-headless` | Browser WebNN graph-build tests in Chrome; see [Browser WebNN](../integration/webnn-browser.md) |
 | `docs-api` | rustdoc with `-D warnings` |
 | `docs-capi` | Regenerate `rustnn.h` from `src/capi.rs` and build the C/C++ Doxygen reference into `target/doxygen/html/`; see [C and C++ API](../reference/c-api.md) |
@@ -90,6 +91,7 @@ CI type-checks every backend. Do the same before pushing when shared code change
 cargo check
 cargo check --features onnx-runtime
 cargo check -F trtx-runtime --all-targets
+cargo check --features migraphx-runtime --all-targets
 cargo check --features litert-runtime
 cargo check --features cann-runtime
 cargo check --features coreml-runtime          # macOS
@@ -175,7 +177,10 @@ Then:
 | `publish.yml` | GitHub release, manual | release tag matches `Cargo.toml`, fmt, clippy, tests, `cargo publish` |
 
 TensorRT-RTX has no GPU runner. CI compiles it (`cargo check -F trtx-runtime --all-targets`);
-contributors run `make test-wpt-trtx` locally before and after changing the converter.
+contributors run `make test-wpt-trtx` locally before and after changing the converter. MIGraphX
+is the same with `cargo check --features migraphx-runtime --all-targets` and
+`make test-wpt-migraphx`; it follows the ONNX converter, so run it after ONNX converter changes
+when an AMD GPU is at hand.
 
 ## Releasing
 

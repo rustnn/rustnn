@@ -144,6 +144,7 @@ fn main() {
         feature = "burn-cpu-runtime",
         feature = "onnx-runtime",
         feature = "trtx-runtime",
+        feature = "migraphx-runtime",
         feature = "litert-runtime",
         feature = "cann-runtime",
         feature = "cann-runtime-mock",

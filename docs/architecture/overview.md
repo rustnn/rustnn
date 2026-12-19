@@ -14,11 +14,11 @@ loads, validates and converts stored graphs without a context.
    (hints -> device)      operands, Operation enum, constants
           |                   |
           v                   v
-   backends::{ort, trtx, coreml, litert, cann}   uses   converters::{onnx, coreml_mlprogram, trtx, litert, cann}
+   backends::{ort, trtx, migraphx, coreml, litert, cann}   uses   converters::{onnx, coreml_mlprogram, trtx, litert, cann}
    MLBackendContext / MLBackendBuilder          ----->  GraphConverter
           |
           v
-   ONNX Runtime | TensorRT-RTX | CoreML | LiteRT | HiAI
+   ONNX Runtime | TensorRT-RTX | MIGraphX | CoreML | LiteRT | HiAI
 ```
 
 ## Data flow
@@ -42,7 +42,7 @@ loads, validates and converts stored graphs without a context.
 |---|---|
 | `src/lib.rs` | Crate docs (features, environment variables), module list, re-exports of the legacy API |
 | `src/mlcontext.rs` | `MLContext`, `MLGraph`, `MLTensor`, `MLOperand`, descriptors, the crate-private backend traits |
-| `src/mlcontextoptions.rs` | `MLContextOptions`, `MLPowerPreference`, `RustNNOptions`, `TrtxOptions` |
+| `src/mlcontextoptions.rs` | `MLContextOptions`, `MLPowerPreference`, `RustNNOptions` and the per-backend options (`CoremlOptions`, `OrtOptions`, `TrtxOptions`, `LiteRtOptions`) |
 | `src/backend_selection.rs` | `Backend`, `BackendDevice`, `DeviceType` and the selection order |
 | `src/mlgraphbuilder.rs` | `MLGraphBuilder`: inputs, constants, all operation methods (mostly macro-generated), build, save |
 | `src/operators.rs` | `Operation` enum with one variant per WebNN operation, `op_type()`, JSON attribute parsing |
@@ -118,6 +118,7 @@ backends.
 | [ONNX Runtime execution](../user-guide/getting-started.md#provide-onnx-runtime) | Linux, macOS, Windows |
 | [Burn CPU execution](../integration/burn-cpu.md) | Linux, macOS, Windows |
 | [TensorRT-RTX execution](../integration/tensorrt.md) | Linux and Windows with NVIDIA RTX GPUs |
+| [MIGraphX execution](../integration/migraphx.md) | Linux with AMD GPUs through ROCm; reuses the ONNX converter |
 | [CoreML execution](../integration/coreml.md) | macOS |
 | [LiteRT execution](../integration/litert.md) | Linux, macOS |
 | [CANN execution](../integration/cann.md) | OpenHarmony (aarch64) |

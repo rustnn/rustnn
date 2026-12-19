@@ -135,6 +135,18 @@ pub struct RustNNOptions {
     pub ort: OrtOptions,
     /// TensorRT-RTX backend options.
     pub trtx: TrtxOptions,
+    /// MIGraphX backend options.
+    pub migraphx: MigraphxOptions,
+}
+
+/// Tuning of the MIGraphX backend; see `docs/integration/migraphx.md`.
+#[derive(PartialEq, Eq, Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct MigraphxOptions {
+    /// Keep compiled programs in the on-disk cache (`<cache dir>/rustnn/migraphx`) and load
+    /// them from there on the next build of the same graph. Defaults to false: a compiled
+    /// program contains the graph's constants, so an entry is about as large as the model.
+    pub program_caching: bool,
 }
 
 /// Tuning of the TensorRT-RTX backend; see `docs/integration/tensorrt.md`.
@@ -177,16 +189,33 @@ impl Default for LiteRtOptions {
     }
 }
 
-/// ONNX Runtime backend options; no fields yet.
-#[derive(PartialEq, Eq, Clone, Debug)]
-#[non_exhaustive]
-pub struct OrtOptions {}
+/// How far ONNX Runtime may rewrite a graph before running it (rustnn extension).
+///
+/// The levels are ONNX Runtime's own; each includes the ones before it.
+#[derive(PartialEq, Eq, Clone, Copy, Debug, Default)]
+pub enum OrtGraphOptimization {
+    /// Run the converted graph node for node. This is what the WPT baselines are recorded
+    /// with, and the default.
+    #[default]
+    Disabled,
+    /// Constant folding and removal of redundant nodes. Subgraphs that depend only on
+    /// constants, such as a weight dequantization chain, are computed once when the graph is
+    /// built instead of on every dispatch.
+    Basic,
+    /// Also node fusions that are specific to an execution provider.
+    Extended,
+    /// Also layout changes such as NCHWc for the CPU execution provider.
+    All,
+}
 
-#[allow(clippy::derivable_impls)]
-impl Default for OrtOptions {
-    fn default() -> Self {
-        Self {}
-    }
+/// ONNX Runtime backend options.
+#[derive(PartialEq, Eq, Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct OrtOptions {
+    /// Graph rewrites applied when a graph is built. Defaults to
+    /// [`OrtGraphOptimization::Disabled`]. Rewrites may change results within ONNX Runtime's
+    /// own tolerances, for example by fusing operations.
+    pub graph_optimization: OrtGraphOptimization,
 }
 
 /// How the CoreML converter lowers float16 arithmetic (rustnn extension).

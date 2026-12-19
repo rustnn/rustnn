@@ -8,7 +8,8 @@
 //! 1. An explicit device hint ([`crate::mlcontext::MLContextOptions::with_rustnn_device_hint`])
 //!    is used as is.
 //! 2. `accelerated` with `Default` or `HighPerformance` power preference: TensorRT-RTX (first
-//!    CUDA device), then CoreML (GPU), then LiteRT (GPU), then ONNX Runtime (GPU, then NPU).
+//!    CUDA device), then MIGraphX (ROCm GPU), then CoreML (GPU), then LiteRT (GPU), then ONNX
+//!    Runtime (GPU, then NPU).
 //! 3. `accelerated` with `LowPower`: CoreML (Neural Engine), then LiteRT (NPU), then ONNX
 //!    Runtime (NPU).
 //! 4. Not accelerated: CoreML (CPU), then LiteRT (CPU), then ONNX Runtime (CPU).
@@ -58,7 +59,7 @@ pub enum DeviceType {
 }
 
 /// Execution backend. Each variant is compiled in by the matching Cargo feature
-/// (`onnx-runtime`, `trtx-runtime`, `coreml-runtime`, `litert-runtime`, `cann-runtime`,
+/// (`onnx-runtime`, `trtx-runtime`, `migraphx-runtime`, `coreml-runtime`, `litert-runtime`, `cann-runtime`,
 /// `burn-cpu-runtime`). Burn CPU is enabled by default.
 #[derive(Debug, Eq, PartialEq, Copy, Clone, EnumString, AsRefStr, IntoStaticStr, VariantArray)]
 #[strum(serialize_all = "kebab-case")]
@@ -67,6 +68,8 @@ pub enum Backend {
     Onnx,
     /// NVIDIA TensorRT-RTX (`trtx-runtime`).
     Trtx,
+    /// AMD MIGraphX on a ROCm GPU (`migraphx-runtime`).
+    Migraphx,
     /// Apple CoreML (`coreml-runtime` on Apple targets; watchOS also needs `coreml-export`).
     Coreml,
     /// LiteRT (`litert-runtime`).
@@ -96,6 +99,8 @@ impl Backend {
             Self::Onnx,
             #[cfg(feature = "trtx-runtime")]
             Self::Trtx,
+            #[cfg(feature = "migraphx-runtime")]
+            Self::Migraphx,
             #[cfg(all(
                 feature = "coreml-runtime",
                 target_vendor = "apple",
@@ -131,6 +136,8 @@ pub enum BackendDevice {
         /// CUDA device ordinal.
         cuda_device_idx: u32,
     },
+    /// The ROCm GPU MIGraphX selects.
+    Migraphx,
     /// CoreML with the compute units matching `device_type`.
     Coreml {
         //device_idx: u64,
@@ -161,6 +168,7 @@ impl BackendDevice {
         match self {
             BackendDevice::Onnx { .. } => Backend::Onnx,
             BackendDevice::Trtx { .. } => Backend::Trtx,
+            BackendDevice::Migraphx => Backend::Migraphx,
             BackendDevice::Coreml { .. } => Backend::Coreml,
             BackendDevice::LiteRt { .. } => Backend::Litert,
             BackendDevice::Cann { .. } => Backend::Cann,
@@ -168,10 +176,10 @@ impl BackendDevice {
         }
     }
 
-    /// Device class; TensorRT devices are always GPUs.
+    /// Device class; TensorRT and MIGraphX devices are always GPUs.
     pub fn device_type(&self) -> DeviceType {
         match self {
-            BackendDevice::Trtx { .. } => DeviceType::Gpu,
+            BackendDevice::Trtx { .. } | BackendDevice::Migraphx => DeviceType::Gpu,
             BackendDevice::BurnCpu => DeviceType::Cpu,
             BackendDevice::Onnx { device_type, .. }
             | BackendDevice::Coreml { device_type }
@@ -210,6 +218,7 @@ impl BackendDevice {
 #[cfg(any(
     feature = "onnx-runtime",
     feature = "trtx-runtime",
+    feature = "migraphx-runtime",
     feature = "litert-runtime"
 ))]
 fn discover_devices(
@@ -239,6 +248,7 @@ fn compile_time_disabled_reason(backend: Backend, apple: bool, watchos: bool) ->
     let feature = match backend {
         Backend::Onnx => "onnx-runtime",
         Backend::Trtx => "trtx-runtime",
+        Backend::Migraphx => "migraphx-runtime",
         Backend::Coreml if !apple => {
             return format!("{name} is compile-time disabled: it needs an Apple target");
         }
@@ -320,6 +330,22 @@ pub(crate) fn select_backend(options: &MLContextOptions) -> Result<BackendDevice
         Vec::new()
     };
 
+    // MIGraphX serves the same hints as TensorRT, on ROCm GPUs.
+    #[cfg(feature = "migraphx-runtime")]
+    let migraphx_devices = if (options.backend_hint.is_none()
+        || options.backend_hint == Some(Backend::Migraphx))
+        && options.accelerated
+        && options.power_preference != MLPowerPreference::LowPower
+    {
+        discover_devices(
+            Backend::Migraphx,
+            crate::backends::migraphx::MigraphxContext::try_list_devices(),
+            &mut failures,
+        )
+    } else {
+        Vec::new()
+    };
+
     #[cfg(any(feature = "cann-runtime", feature = "cann-runtime-mock"))]
     let have_cann = cfg!(any(feature = "cann-runtime", feature = "cann-runtime-mock"));
     #[cfg(not(any(feature = "cann-runtime", feature = "cann-runtime-mock")))]
@@ -381,6 +407,14 @@ pub(crate) fn select_backend(options: &MLContextOptions) -> Result<BackendDevice
                 && want_trtx
                 && let [first, ..] = trtx_devices.as_slice()
                 && trtx_loaded =>
+        {
+            *first
+        }
+
+        // MIGraphX
+        #[cfg(feature = "migraphx-runtime")]
+        (MLPowerPreference::Default | MLPowerPreference::HighPerformance, true)
+            if let [first, ..] = migraphx_devices.as_slice() =>
         {
             *first
         }
@@ -527,6 +561,7 @@ mod tests {
         for (backend, feature) in [
             (Backend::Onnx, "`onnx-runtime`"),
             (Backend::Trtx, "`trtx-runtime`"),
+            (Backend::Migraphx, "`migraphx-runtime`"),
             (Backend::Coreml, "`coreml-runtime`"),
             (Backend::Litert, "`litert-runtime`"),
             (Backend::Cann, "`cann-runtime`"),

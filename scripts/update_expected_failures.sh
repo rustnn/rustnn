@@ -14,7 +14,7 @@ usage() {
     cat >&2 <<'EOF'
 Usage: scripts/update_expected_failures.sh <backend>
 
-  <backend>    onnx | trtx | litert | coreml | cann | burn-cpu
+  <backend>    onnx | trtx | migraphx | litert | coreml | cann | burn-cpu
 
 EOF
     exit 2
@@ -27,6 +27,7 @@ case "$BACKEND" in
     burn-cpu) MAKE_TARGET="test-wpt-burn-cpu" ;;
     onnx)   MAKE_TARGET="test-wpt"       ;;
     trtx)   MAKE_TARGET="test-wpt-trtx"  ;;
+    migraphx) MAKE_TARGET="test-wpt-migraphx" ;;
     litert) MAKE_TARGET="test-wpt-litert" ;;
     coreml) MAKE_TARGET="test-wpt-coreml" ;;
     cann)   MAKE_TARGET="test-wpt-cann"   ;;

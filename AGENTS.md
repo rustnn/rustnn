@@ -2,7 +2,7 @@
 
 rustnn is a Rust implementation of the W3C WebNN API: a WebNN-style graph builder, shape
 inference and validation, and execution on pluggable backends (ONNX Runtime, NVIDIA
-TensorRT-RTX, Apple CoreML, LiteRT, Huawei CANN, Burn CPU). Python bindings live in the separate
+TensorRT-RTX, AMD MIGraphX, Apple CoreML, LiteRT, Huawei CANN, Burn CPU). Python bindings live in the separate
 [pywebnn](https://github.com/rustnn/pywebnn) repository; this repository contains no Python API.
 
 Documentation map:
@@ -18,7 +18,7 @@ Documentation map:
 | API contracts and known limitations | Source Rustdoc; shared backend integration guides |
 | Operator support per backend (generated) | `docs/development/backend-operator-support.md` |
 | WPT conformance harness | `docs/testing/wpt-test-guide.md` |
-| Backend pages: TensorRT-RTX, CoreML, LiteRT, CANN, browser WebNN | `docs/integration/` |
+| Backend pages: TensorRT-RTX, MIGraphX, CoreML, LiteRT, CANN, browser WebNN | `docs/integration/` |
 | `.webnn`, JSON and weights (shared with loader Rustdoc) | `docs/reference/graph-files.md` |
 | Rust API reference | `make docs-api` (rustdoc), published under https://rustnn.github.io/rustnn/api/rustnn/ |
 
@@ -58,14 +58,14 @@ Key modules (`docs/architecture/overview.md` has the full table):
 | `src/graph.rs` | `GraphInfo`, `Operand`, `Dimension` (static or dynamic), `DataType`, 4-bit packing |
 | `src/loader.rs`, `src/webnn_json.rs`, `src/webnn_save.rs` | `.webnn` text and JSON import and export through the `webnn-graph` crate, `.safetensors` weights |
 | `src/converters/{onnx,coreml_mlprogram,trtx,litert,cann,webnn}.rs` | Lowering of `GraphInfo` to each backend format; `ConverterRegistry` |
-| `src/backends/{ort,trtx,coreml,litert,cann}.rs`, `src/backends/caching.rs` | Backend contexts implementing the crate-private `MLBackendContext` and `MLBackendBuilder` traits; on-disk caches |
+| `src/backends/{ort,trtx,migraphx,coreml,litert,cann}.rs`, `src/backends/caching.rs`, `src/backends/tensors.rs` | Backend contexts implementing the crate-private `MLBackendContext` and `MLBackendBuilder` traits; on-disk caches; the shared tensor table. MIGraphX has no converter: it compiles the ONNX converter's output |
 | `cli/` | CLI workspace member (`rustnn-cli`): conversion registry, runtime discovery, MLContext execution |
 | `src/executors/` | Legacy one-shot executors for serialized models |
 | `tests/run_wpt_conformance.rs`, `tests/wpt_conformance/` | WPT conformance harness (`make test-wpt*`) |
 | `scripts/generate_backend_operator_report.py` | Generates `docs/development/backend-operator-support.md`; CI fails on drift |
 
 Backend selection from the WebNN hints: accelerated with Default or HighPerformance ->
-TensorRT-RTX, CoreML GPU, LiteRT GPU, ONNX Runtime GPU then NPU; accelerated with LowPower ->
+TensorRT-RTX, MIGraphX, CoreML GPU, LiteRT GPU, ONNX Runtime GPU then NPU; accelerated with LowPower ->
 CoreML NPU, LiteRT NPU, ONNX Runtime NPU; not accelerated -> CoreML CPU, LiteRT CPU, ONNX
 Runtime CPU. ONNX Runtime CPU is the last resort. CANN is only selected through
 `with_rustnn_backend_hint(Backend::Cann)`. Burn CPU (`burn-cpu-runtime`) is also opt-in through
@@ -81,9 +81,9 @@ Use the Make targets; they set features and environment variables. `make help` l
 make build                      # cargo build
 make test                       # fmt, clippy -D warnings, cargo test, operator report drift check
 make test-wpt                   # WPT conformance on ONNX Runtime CPU (needs Node.js; fetches the corpus)
-make test-wpt-op OP=relu        # one operation; WPT_BACKEND=onnx|trtx|litert|coreml selects a backend
-make test-wpt-trtx              # also test-wpt-litert, test-wpt-coreml, test-wpt-burn-cpu
-make wpt-sync-onnx              # also wpt-sync-litert, wpt-sync-coreml, wpt-sync-trtx: regenerate baselines
+make test-wpt-op OP=relu        # one operation; WPT_BACKEND=onnx|trtx|migraphx|litert|coreml selects a backend
+make test-wpt-trtx              # also test-wpt-migraphx, test-wpt-litert, test-wpt-coreml, test-wpt-burn-cpu
+make wpt-sync-onnx              # also wpt-sync-litert, wpt-sync-coreml, wpt-sync-trtx, wpt-sync-migraphx: regenerate baselines
 make docs-backend-ops           # regenerate the operator support report
 make docs-api                   # rustdoc with -D warnings
 make ci-docs                    # MkDocs strict build
@@ -91,11 +91,13 @@ make onnxruntime-download       # ONNX Runtime for the onnx-runtime feature; the
 ```
 
 Feature checks CI runs: `cargo check`, `cargo check --features onnx-runtime`,
-`cargo check -F trtx-runtime --all-targets`, `cargo check --features litert-runtime`,
+`cargo check -F trtx-runtime --all-targets`, `cargo check --features migraphx-runtime --all-targets`,
+`cargo check --features litert-runtime`,
 `cargo check --features cann-runtime`, `cargo check --features coreml-runtime` (macOS), wasm32
 with `webnn-runtime`; `cargo test --lib` and `cargo test --lib --features cann-runtime-mock`.
 
-Environment variables: `ORT_DYLIB_PATH` (ONNX Runtime library), `RUST_LOG` (filters `log`
+Environment variables: `ORT_DYLIB_PATH` (ONNX Runtime library), `MIGRAPHX_DYLIB_PATH` (MIGraphX C API
+library), `RUST_LOG` (filters `log`
 records and spans in one stream), `RUSTNN_ONNX_DUMP_DIR`,
 `RUSTNN_TRTX_LOG_VERBOSITY`, `TRTX_JSON_DUMP_PATH`, `WPT_BACKEND`, `WPT_DIR`. The tables in
 `src/lib.rs` are authoritative.

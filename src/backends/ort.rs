@@ -17,6 +17,7 @@ use ort::session::{Session, SessionOutputs};
 use ort::value::{DynValue, Outlet, TensorElementType, Value, ValueType};
 
 use crate::backend_selection::BackendDevice;
+use crate::backends::tensors::{HostTensors, tensor_byte_len};
 use crate::converters::{GraphConverter, OnnxConverter};
 use crate::error::Error;
 use crate::executors::onnx::ensure_ort_initialized;
@@ -25,6 +26,7 @@ use crate::mlcontext::{
     ListDevices, MLBackendBuilder, MLBackendContext, MLGraph, MLNamedTensors, MLTensor,
     MLTensorDescriptor, RustNNOptions,
 };
+use crate::mlcontextoptions::OrtGraphOptimization;
 use crate::{GraphError, GraphInfo, ONNX_EXTERNAL_WEIGHTS_FILENAME};
 
 trait ToDispatchResult<T> {
@@ -47,17 +49,6 @@ impl From<ort::memory::DeviceType> for crate::backend_selection::DeviceType {
     }
 }
 
-fn tensor_byte_len(descriptor: &MLTensorDescriptor) -> crate::error::Result<usize> {
-    let elements: usize = descriptor
-        .shape()
-        .iter()
-        .try_fold(1u64, |acc, &d| acc.checked_mul(d))
-        .ok_or_else(|| Error::GraphDispatchError {
-            source: "tensor element count overflow".into(),
-        })? as usize;
-    Ok(descriptor.data_type().rustnn_storage_byte_length(elements))
-}
-
 fn ort_tensor_element_size(ty: TensorElementType) -> Option<usize> {
     match ty {
         TensorElementType::Int64 | TensorElementType::Uint64 => Some(8),
@@ -70,12 +61,6 @@ fn ort_tensor_element_size(ty: TensorElementType) -> Option<usize> {
         TensorElementType::Int8 | TensorElementType::Uint8 | TensorElementType::Bool => Some(1),
         _ => None,
     }
-}
-
-/// Host tensor storage for the ONNX Runtime backend (mirrors device buffers in TRTX).
-#[derive(Debug)]
-pub(crate) struct OrtTensor {
-    memory: Vec<u8>,
 }
 
 /// Compiled ONNX model held by [`MLGraph`] (mirrors [`crate::executors::trtx::TrtxGraph`]).
@@ -95,6 +80,7 @@ impl fmt::Debug for OrtGraph {
 pub(crate) struct OrtBuilder<'a> {
     graph: Option<&'a GraphInfo>,
     device_idx: usize,
+    optimization: GraphOptimizationLevel,
 }
 
 impl fmt::Debug for OrtBuilder<'_> {
@@ -127,7 +113,7 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for OrtBuilder<'co
             .map_err(|e| GraphError::OnnxRuntimeFailed {
                 reason: format!("session builder failed: {e}"),
             })?
-            .with_optimization_level(GraphOptimizationLevel::Disable)
+            .with_optimization_level(self.optimization)
             .map_err(|e| GraphError::OnnxRuntimeFailed {
                 reason: format!("set opt level failed: {e}"),
             })?;
@@ -155,10 +141,6 @@ impl<'context, 'builder> MLBackendBuilder<'context, 'builder> for OrtBuilder<'co
         }
 
         let session = builder
-            .with_optimization_level(GraphOptimizationLevel::Disable)
-            .map_err(|e| Error::GraphBuildError {
-                source: format!("{e}").into(),
-            })?
             .commit_from_memory(&converted.data)
             .map_err(|e| Error::GraphBuildError { source: e.into() })?;
         MLGraph::new(
@@ -588,7 +570,7 @@ fn copy_dyn_value_to_buffer(
 fn write_outputs_from_session<'s>(
     session_outputs: &SessionOutputs<'s>,
     outputs: &MLNamedTensors,
-    tensors: &mut [OrtTensor],
+    tensors: &mut HostTensors,
 ) -> crate::error::Result<()> {
     for (&name, ml_tensor) in outputs.iter() {
         let Some(value) = session_outputs.get(name) else {
@@ -596,7 +578,7 @@ fn write_outputs_from_session<'s>(
                 source: format!("model did not produce output '{name}'").into(),
             });
         };
-        let buf = &mut tensors[ml_tensor.id].memory;
+        let buf = tensors.buffer_mut(ml_tensor);
         let logical = tensor_byte_len(&ml_tensor.descriptor)?;
         debug!(
             target: "rustnn::backends::ort",
@@ -615,7 +597,17 @@ fn write_outputs_from_session<'s>(
 pub(crate) struct OrtContext {
     env: Arc<Environment>,
     device_idx: usize,
-    tensors: Vec<OrtTensor>,
+    optimization: GraphOptimizationLevel,
+    tensors: HostTensors,
+}
+
+fn optimization_level(options: Option<&RustNNOptions>) -> GraphOptimizationLevel {
+    match options.map(|options| options.ort.graph_optimization) {
+        None | Some(OrtGraphOptimization::Disabled) => GraphOptimizationLevel::Disable,
+        Some(OrtGraphOptimization::Basic) => GraphOptimizationLevel::Level1,
+        Some(OrtGraphOptimization::Extended) => GraphOptimizationLevel::Level2,
+        Some(OrtGraphOptimization::All) => GraphOptimizationLevel::All,
+    }
 }
 
 // helper because ort::device::Device doesn't implement Debug
@@ -635,7 +627,7 @@ fn debug_repr_device(device: &ort::device::Device) -> String {
 impl OrtContext {
     pub(crate) fn new_from_ep_idx(
         device_idx: usize,
-        _options: Option<&RustNNOptions>,
+        options: Option<&RustNNOptions>,
     ) -> crate::error::Result<Self> {
         let env = ensure_ort_initialized()
             .map_err(|e| Error::ContextCreationError { source: e.into() })?;
@@ -649,14 +641,15 @@ impl OrtContext {
         Ok(Self {
             env,
             device_idx,
-            tensors: Vec::new(),
+            optimization: optimization_level(options),
+            tensors: HostTensors::default(),
         })
     }
 
     #[allow(dead_code)]
     pub(crate) fn new_from_ty(
         device_type: crate::backend_selection::DeviceType,
-        _options: Option<&RustNNOptions>,
+        options: Option<&RustNNOptions>,
     ) -> crate::error::Result<Self> {
         let env = ensure_ort_initialized()
             .map_err(|e| Error::ContextCreationError { source: e.into() })?;
@@ -677,7 +670,8 @@ impl OrtContext {
         Ok(Self {
             env,
             device_idx: selected,
-            tensors: Vec::new(),
+            optimization: optimization_level(options),
+            tensors: HostTensors::default(),
         })
     }
 }
@@ -739,18 +733,12 @@ impl<'context> MLBackendContext<'context> for OrtContext {
         Ok(Box::new(OrtBuilder {
             graph: None,
             device_idx: self.device_idx,
+            optimization: self.optimization,
         }))
     }
 
     fn create_tensor(&mut self, descriptor: &MLTensorDescriptor) -> crate::error::Result<MLTensor> {
-        let n = tensor_byte_len(descriptor)?;
-        let memory = vec![0u8; n.max(1)];
-        self.tensors.push(OrtTensor { memory });
-        Ok(MLTensor {
-            id: self.tensors.len() - 1,
-            constant: false,
-            descriptor: descriptor.clone(),
-        })
+        self.tensors.create(descriptor)
     }
 
     fn create_constant_tensor(
@@ -758,64 +746,15 @@ impl<'context> MLBackendContext<'context> for OrtContext {
         descriptor: &MLTensorDescriptor,
         input_data: &[u8],
     ) -> crate::error::Result<MLTensor> {
-        let mut tensor = self.create_tensor(descriptor)?;
-        tensor.constant = true;
-        self.write_tensor(&tensor, input_data)
-            .map_err(|e| Error::TensorCreationError {
-                source: e.into(),
-                descriptor: descriptor.clone(),
-            })?;
-        Ok(tensor)
+        self.tensors.create_constant(descriptor, input_data)
     }
 
     fn read_tensor(&mut self, tensor: &MLTensor, array: &mut [u8]) -> crate::error::Result<()> {
-        let host = &self.tensors[tensor.id].memory;
-        let logical = tensor_byte_len(tensor.descriptor())?;
-        if host.len() > logical {
-            debug!(
-                target: "rustnn::backends::ort",
-                "read_tensor tensor_id={} shape={:?} logical_bytes={} storage_bytes={}",
-                tensor.id,
-                tensor.shape(),
-                logical,
-                host.len()
-            );
-        }
-        if array.len() < logical {
-            return Err(Error::TensorReadError {
-                source: format!(
-                    "buffer too small: need {} logical bytes, got {}",
-                    logical,
-                    array.len()
-                )
-                .into(),
-                tensor: tensor.clone(),
-            });
-        }
-        let slice = host.get(..logical).ok_or_else(|| Error::TensorReadError {
-            source: format!("tensor storage shorter than logical size ({logical} bytes)").into(),
-            tensor: tensor.clone(),
-        })?;
-        array[..logical].copy_from_slice(slice);
-        Ok(())
+        self.tensors.read(tensor, array)
     }
 
     fn write_tensor(&mut self, tensor: &MLTensor, array: &[u8]) -> crate::error::Result<()> {
-        let host = &mut self.tensors[tensor.id].memory;
-        if array.len() > host.len() {
-            return Err(Error::TensorWriteError {
-                source: format!(
-                    "write exceeds tensor storage: {} bytes > {}",
-                    array.len(),
-                    host.len()
-                )
-                .into(),
-                tensor: tensor.clone(),
-            });
-        }
-        let n = array.len();
-        host[..n].copy_from_slice(array);
-        Ok(())
+        self.tensors.write(tensor, array)
     }
 
     fn dispatch(
@@ -838,7 +777,7 @@ impl<'context> MLBackendContext<'context> for OrtContext {
             let tensor = inputs.get(name).ok_or_else(|| Error::GraphDispatchError {
                 source: format!("missing input '{name}' for ONNX dispatch").into(),
             })?;
-            let full = &self.tensors[tensor.id].memory;
+            let full = self.tensors.buffer(tensor);
             let logical = tensor_byte_len(tensor.descriptor())?;
             let bytes = full
                 .get(..logical)
@@ -882,33 +821,7 @@ impl<'context> MLBackendContext<'context> for OrtContext {
         tensor: &mut MLTensor,
         new_shape: &[u64],
     ) -> crate::error::Result<()> {
-        let id = tensor.id;
-        let old_shape = tensor.descriptor().shape().to_vec();
-        let old_cap = self.tensors[tensor.id].memory.len();
-
-        let mut new_desc = tensor.descriptor().clone();
-        new_desc.set_shape(new_shape.to_vec());
-
-        let new_bytes = tensor_byte_len(&new_desc)?;
-        let host = &mut self.tensors[tensor.id].memory;
-        let grew = new_bytes > host.len();
-        if grew {
-            host.resize(new_bytes, 0u8);
-        }
-        tensor.descriptor = new_desc;
-
-        debug!(
-            target: "rustnn::backends::ort",
-            "rustnn_resize_tensor tensor_id={} old_shape={:?} new_shape={:?} old_cap={} new_cap={} logical_bytes={} grew={}",
-            id,
-            old_shape,
-            new_shape,
-            old_cap,
-            host.len(),
-            new_bytes,
-            grew
-        );
-        Ok(())
+        self.tensors.resize(tensor, new_shape)
     }
 
     fn rustnn_set_tensor_capacity(
@@ -916,26 +829,6 @@ impl<'context> MLBackendContext<'context> for OrtContext {
         tensor: &mut MLTensor,
         max_shape: &[u64],
     ) -> crate::error::Result<()> {
-        let new_bytes = tensor.data_type().rustnn_storage_byte_length(
-            max_shape
-                .iter()
-                .try_fold(1usize, |acc, &d| {
-                    usize::try_from(d).ok().and_then(|x| acc.checked_mul(x))
-                })
-                .ok_or_else(|| Error::GraphDispatchError {
-                    source: "rustnn_set_tensor_capacity: shape element count overflow".into(),
-                })?,
-        );
-        let alloc = new_bytes.max(1);
-        self.tensors[tensor.id].memory = vec![0u8; alloc];
-        debug!(
-            target: "rustnn::backends::ort",
-            "rustnn_set_tensor_capacity tensor_id={} max_shape={:?} alloc_bytes={} (logical descriptor unchanged: {:?})",
-            tensor.id,
-            max_shape,
-            alloc,
-            tensor.descriptor().shape()
-        );
-        Ok(())
+        self.tensors.set_capacity(tensor, max_shape)
     }
 }
