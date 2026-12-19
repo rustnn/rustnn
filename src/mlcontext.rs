@@ -35,8 +35,8 @@ use std::{collections::HashMap, fmt::Display, marker::PhantomData};
 
 pub use crate::mlcontextoptions::{
     BackendStatistics, CoremlCompileRoute, CoremlFloat16Precision, CoremlOptions,
-    CoremlTensorStatistics, LiteRtOptions, MLContextOptions, MLPowerPreference, OrtOptions,
-    RustNNOptions, TrtxOptions,
+    CoremlTensorStatistics, LiteRtOptions, MLContextOptions, MLPowerPreference, MigraphxOptions,
+    OrtOptions, RustNNOptions, TrtxOptions,
 };
 
 /// <https://www.w3.org/TR/webnn/#typedefdef-mlnamedtensors>
@@ -138,6 +138,8 @@ pub(crate) trait MLBackendBuilder<'context, 'builder>: std::fmt::Debug + Send {
 pub(crate) enum MLBackendGraph<'context> {
     #[cfg(feature = "trtx-runtime")]
     TrtxEngine(TrtxGraph<'context>),
+    #[cfg(feature = "migraphx-runtime")]
+    MigraphxProgram(crate::backends::migraphx::MigraphxGraph),
     #[cfg(feature = "onnx-runtime")]
     OnnxSession(
         crate::backends::ort::OrtGraph,
@@ -668,6 +670,20 @@ impl<'context> MLContext<'context> {
                 TrtxContext::new(cuda_device_idx, Some(&options.rustnn_options))
                     .map_err(|e| Error::ContextCreationError { source: e.into() })?,
             ),
+            BackendDevice::Migraphx => {
+                #[cfg(feature = "migraphx-runtime")]
+                {
+                    Box::new(crate::backends::migraphx::MigraphxContext::new(
+                        &options.rustnn_options.migraphx,
+                    )?)
+                }
+                #[cfg(not(feature = "migraphx-runtime"))]
+                {
+                    return Err(Error::ContextCreationError {
+                        source: "MIGraphX requires migraphx-runtime".into(),
+                    });
+                }
+            }
             crate::backend_selection::BackendDevice::Coreml { device_type } => Box::new(
                 CoremlContext::new_from_device_type(device_type, Some(&options.rustnn_options))?,
             ),
@@ -705,6 +721,7 @@ impl<'context> MLContext<'context> {
         let backend = match device {
             crate::backend_selection::BackendDevice::Onnx { .. } => todo!(),
             crate::backend_selection::BackendDevice::Trtx { cuda_device_idx } => todo!(),
+            BackendDevice::Migraphx => todo!(),
             crate::backend_selection::BackendDevice::Coreml { device_type } => todo!(),
             crate::backend_selection::BackendDevice::LiteRt { .. } => todo!(),
             crate::backend_selection::BackendDevice::Cann { .. } => todo!(),

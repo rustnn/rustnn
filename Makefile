@@ -110,9 +110,9 @@ CANN_CROSS_ENV = CC_aarch64_unknown_linux_ohos=$(OHOS_SDK_NATIVE)/llvm/bin/clang
 	coverage coverage-html coverage-lcov coverage-open coverage-clean \
 	docs-serve docs-build docs-clean ci-docs docs-api docs-capi docs-backend-ops docs-backend-ops-check \
 	fetch-webnn-spec generate-operation-data-types \
-	fetch-wpt require-wpt-cache test-wpt test-wpt-trtx test-wpt-litert test-wpt-coreml \
+	fetch-wpt require-wpt-cache test-wpt test-wpt-trtx test-wpt-migraphx test-wpt-litert test-wpt-coreml \
 	test-wpt-coreml-report build-coreml test-coreml benchmark-coreml-kv test-wpt-op test-wpt-report test-wpt-cann \
-	wpt-sync-onnx wpt-sync-litert wpt-sync-coreml wpt-sync-trtx wpt-sync-cann \
+	wpt-sync-onnx wpt-sync-litert wpt-sync-coreml wpt-sync-trtx wpt-sync-migraphx wpt-sync-cann \
 	webnn-chromedriver test-webnn-wpt-chrome test-webnn-wpt-chrome-headless \
 	onnxruntime-download trtxruntime-download \
 	cann-build cann-device-test validate-cann-env validate-all-env capi-examples
@@ -209,6 +209,15 @@ test-wpt-burn-cpu:
 wpt-sync-burn-cpu: fetch-wpt
 	./scripts/update_expected_failures.sh burn-cpu 2>&1 | tee /tmp/wpt-burn-cpu.log || true
 	@grep -q -F '[WPT] result:' /tmp/wpt-burn-cpu.log
+
+# MIGraphX (requires a ROCm GPU and libmigraphx_c.so on the loader path or in
+# MIGRAPHX_DYLIB_PATH; not run in CI).
+test-wpt-migraphx:
+	$(CARGO) test --test run_wpt_conformance --features migraphx-runtime -- migraphx
+
+wpt-sync-migraphx: fetch-wpt
+	./scripts/update_expected_failures.sh migraphx 2>&1 | tee /tmp/wpt-migraphx.log || true
+	@grep -q -F '[WPT] result:' /tmp/wpt-migraphx.log
 
 test-wpt-litert:
 	@WPT_REPORT_JSON="$(WPT_REPORT_LITERT_JSON)" \
@@ -463,7 +472,7 @@ docs-clean:
 
 # Rust API documentation (rustdoc). Warnings are errors so broken doc links fail CI.
 # The feature list matches what CI type-checks on Linux; coreml-runtime is macOS-only.
-DOCS_API_FEATURES ?= onnx-runtime,trtx-runtime,litert-runtime,cann-runtime,coreml-runtime,burn-cpu-runtime,dynamic-inputs
+DOCS_API_FEATURES ?= onnx-runtime,trtx-runtime,migraphx-runtime,litert-runtime,cann-runtime,coreml-runtime,burn-cpu-runtime,dynamic-inputs
 docs-api:
 	@echo "Building Rust API documentation..."
 	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --no-deps --lib --features $(DOCS_API_FEATURES)
@@ -533,6 +542,7 @@ help:
 	@echo "  test-wpt-op OP=... - Run filtered WPT trials"
 	@echo "  test-wpt-report    - Run full WPT suite and write JSON/HTML reports (ignores trial failures)"
 	@echo "  test-wpt-trtx      - Run WPT suite via TensorRT (skips when GPU unavailable)"
+	@echo "  test-wpt-migraphx  - Run WPT suite via MIGraphX (needs a ROCm GPU and MIGraphX)"
 	@echo "  test-wpt-cann      - Run WPT conformance suite via CANN on device"
 	@echo "  test-wpt-burn-cpu  - Run WPT suite via Burn NdArray CPU"
 	@echo "  wpt-sync-burn-cpu  - Regenerate Burn CPU expected failures"
@@ -541,6 +551,7 @@ help:
 	@echo "  wpt-sync-litert    - Regenerate LiteRT expected-failures"
 	@echo "  wpt-sync-coreml    - Regenerate CoreML expected-failures (macOS)"
 	@echo "  wpt-sync-trtx      - Regenerate TensorRT expected-failures (requires GPU)"
+	@echo "  wpt-sync-migraphx  - Regenerate MIGraphX expected-failures (requires a ROCm GPU)"
 	@echo "  wpt-sync-cann      - Regenerate CANN expected-failures (requires device)"
 	@echo "  webnn-chromedriver - Download a ChromeDriver compatible with installed Chrome"
 	@echo "  test-webnn-wpt-chrome - Run browser WebNN WPT graph-build tests in Chrome"

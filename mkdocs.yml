@@ -102,6 +102,7 @@ nav:
   - Integration:
       - TensorRT-RTX: integration/tensorrt.md
       - Windows TensorRT-RTX Setup: integration/windows-tensorrt-setup.md
+      - MIGraphX: integration/migraphx.md
       - CoreML: integration/coreml.md
       - LiteRT: integration/litert.md
       - Burn CPU: integration/burn-cpu.md
