@@ -53,7 +53,14 @@ pub struct CannOutput<'a> {
 pub(crate) struct CannSession {
     // `hiai_rs::Session` is `Send` but not `Sync`, so it lives behind a `Mutex`.
     session: std::sync::Mutex<hiai_rs::Session>,
+    // The converter anchored a constant-only output to a synthetic input;
+    // dispatch appends that input's slot after the graph's own inputs.
+    const_anchor: bool,
 }
+
+/// Payload of the synthetic constant-anchor input: one f32 zero.
+#[cfg(feature = "cann-runtime")]
+const CONST_ANCHOR_ZERO: [u8; 4] = [0; 4];
 
 /// Readable message from a caught panic payload.
 #[cfg(feature = "cann-runtime")]
@@ -87,6 +94,7 @@ impl CannSession {
                 })?;
 
             let fold_rank5 = graph.can_fold_rank5();
+            let const_anchor = graph.needs_const_anchor();
             let static_slots = |ids: &[u32]| -> Option<Vec<(Vec<u32>, i32)>> {
                 ids.iter()
                     .map(|&id| {
@@ -112,10 +120,17 @@ impl CannSession {
                     })
                     .collect()
             };
-            if let (Some(input_slots), Some(output_slots)) = (
+            if let (Some(mut input_slots), Some(output_slots)) = (
                 static_slots(&graph.input_operands),
                 static_slots(&graph.output_operands),
             ) {
+                if const_anchor {
+                    // One f32 element, appended after the graph's own inputs.
+                    input_slots.push((
+                        vec![1],
+                        ml_operand_to_cann_dtype(crate::graph::DataType::Float32),
+                    ));
+                }
                 session
                     .prepare_io(&input_slots, &output_slots)
                     .map_err(|e| GraphError::ConversionFailed {
@@ -126,6 +141,7 @@ impl CannSession {
 
             Ok(Self {
                 session: std::sync::Mutex::new(session),
+                const_anchor,
             })
         })) {
             Ok(result) => result,
@@ -146,7 +162,7 @@ impl CannSession {
         // Keep panics inside the runtime from unwinding into the caller.
         // (A native abort inside the DDK cannot be caught here.)
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let input_descs: Vec<hiai_rs::InputDesc<'_>> = inputs
+            let mut input_descs: Vec<hiai_rs::InputDesc<'_>> = inputs
                 .iter()
                 .map(|i| hiai_rs::InputDesc {
                     data: i.data,
@@ -154,6 +170,15 @@ impl CannSession {
                     dtype: ml_operand_to_cann_dtype(i.dtype),
                 })
                 .collect();
+            if self.const_anchor {
+                // Zero element for the synthetic anchor input the converter
+                // appended after the graph's own inputs.
+                input_descs.push(hiai_rs::InputDesc {
+                    data: &CONST_ANCHOR_ZERO,
+                    shape: vec![1],
+                    dtype: ml_operand_to_cann_dtype(crate::graph::DataType::Float32),
+                });
+            }
             let mut output_descs: Vec<hiai_rs::OutputDesc<'_>> = outputs
                 .iter_mut()
                 .map(|o| hiai_rs::OutputDesc {

@@ -313,6 +313,44 @@ impl GraphInfo {
         self.operands.get(id as usize)
     }
 
+    /// For each operand, whether it depends (transitively) on a graph input.
+    ///
+    /// Graph constants are data-independent; an operation is dependent when at
+    /// least one of its inputs is.
+    #[cfg(feature = "cann-converter")]
+    pub(crate) fn data_dependence(&self) -> Vec<bool> {
+        let mut dependent = vec![false; self.operands.len()];
+        for &id in &self.input_operands {
+            dependent[id as usize] = true;
+        }
+        for op in &self.operations {
+            let inherits = op.inputs().iter().any(|&id| dependent[id as usize]);
+            if inherits {
+                for &out_id in op.outputs() {
+                    dependent[out_id as usize] = true;
+                }
+            }
+        }
+        dependent
+    }
+
+    /// Whether the CANN converter anchors at least one graph output to a
+    /// synthetic input: the DDK rejects a model whose output does not depend on
+    /// a graph input. Float outputs subtract a float zero; `int32` outputs use
+    /// int32 arithmetic, which the DDK's Add/Sub kernels accept. Other integer
+    /// types have no arithmetic for the anchor chain.
+    #[cfg(feature = "cann-converter")]
+    pub(crate) fn needs_const_anchor(&self) -> bool {
+        let dependent = self.data_dependence();
+        self.output_operands.iter().any(|&id| {
+            !dependent[id as usize]
+                && matches!(
+                    self.operands[id as usize].descriptor.data_type,
+                    DataType::Float32 | DataType::Float16 | DataType::Int32
+                )
+        })
+    }
+
     /// Whether the graph can run with its leading two dimensions folded into
     /// one: every operation is shape-agnostic (elementwise) and folding does
     /// not change broadcasting. The CANN kernels cap at rank 4.
@@ -360,57 +398,94 @@ impl GraphInfo {
         }
         self.operations.iter().all(|op| {
             use Operation::*;
-            matches!(
-                op,
-                Add { .. }
-                    | Sub { .. }
-                    | Mul { .. }
-                    | Div { .. }
-                    | Pow { .. }
-                    | Max { .. }
-                    | Min { .. }
-                    | Equal { .. }
-                    | NotEqual { .. }
-                    | Greater { .. }
-                    | GreaterOrEqual { .. }
-                    | Lesser { .. }
-                    | LesserOrEqual { .. }
-                    | LogicalAnd { .. }
-                    | LogicalOr { .. }
-                    | LogicalXor { .. }
-                    | LogicalNot { .. }
-                    | Abs { .. }
-                    | Neg { .. }
-                    | Exp { .. }
-                    | Log { .. }
-                    | Sin { .. }
-                    | Cos { .. }
-                    | Tan { .. }
-                    | Sqrt { .. }
-                    | Ceil { .. }
-                    | Floor { .. }
-                    | Sign { .. }
-                    | Erf { .. }
-                    | Reciprocal { .. }
-                    | RoundEven { .. }
-                    | Relu { .. }
-                    | Sigmoid { .. }
-                    | Tanh { .. }
-                    | Elu { .. }
-                    | Gelu { .. }
-                    | LeakyRelu { .. }
-                    | HardSigmoid { .. }
-                    | HardSwish { .. }
-                    | Softplus { .. }
-                    | Softsign { .. }
-                    | Identity { .. }
-                    | Clamp { .. }
-                    | Linear { .. }
-                    | Cast { .. }
-                    | IsNaN { .. }
-                    | IsInfinite { .. }
-                    | Where { .. }
-            )
+            // A reduction is fold-safe when it treats the merged pair alike:
+            // both axes reduced, or neither. Reducing exactly one of the two
+            // cannot survive the merge.
+            let reduce_pair_aligned =
+                |options: &Option<crate::operator_options::MLReduceOptions>| match options {
+                    None => true,
+                    Some(options) => match &options.axes {
+                        None => true,
+                        Some(axes) => {
+                            let outer = axes.contains(&0);
+                            let inner = axes.contains(&1);
+                            outer == inner
+                        }
+                    },
+                };
+            match op {
+                ReduceSum { options, .. }
+                | ReduceMean { options, .. }
+                | ReduceMax { options, .. }
+                | ReduceMin { options, .. }
+                | ReduceProduct { options, .. }
+                | ReduceL1 { options, .. }
+                | ReduceL2 { options, .. }
+                | ReduceLogSum { options, .. }
+                | ReduceLogSumExp { options, .. }
+                | ReduceSumSquare { options, .. } => reduce_pair_aligned(options),
+                // Concatenation and split survive the merge when they act on
+                // an axis at or after the merged pair (the axis moves left by
+                // one; `fold_rank5` remaps it).
+                Concat { axis, .. } => *axis >= 2,
+                Split { options, .. } => options.as_ref().is_some_and(|o| o.axis >= 2),
+                _ => matches!(
+                    op,
+                    Add { .. }
+                        | Sub { .. }
+                        | Mul { .. }
+                        | Div { .. }
+                        | Pow { .. }
+                        | Max { .. }
+                        | Min { .. }
+                        | Equal { .. }
+                        | NotEqual { .. }
+                        | Greater { .. }
+                        | GreaterOrEqual { .. }
+                        | Lesser { .. }
+                        | LesserOrEqual { .. }
+                        | LogicalAnd { .. }
+                        | LogicalOr { .. }
+                        | LogicalXor { .. }
+                        | LogicalNot { .. }
+                        | Abs { .. }
+                        | Neg { .. }
+                        | Exp { .. }
+                        | Log { .. }
+                        | Sin { .. }
+                        | Cos { .. }
+                        | Tan { .. }
+                        | Sqrt { .. }
+                        | Ceil { .. }
+                        | Floor { .. }
+                        | Sign { .. }
+                        | Erf { .. }
+                        | Reciprocal { .. }
+                        | RoundEven { .. }
+                        | Relu { .. }
+                        | Sigmoid { .. }
+                        | Tanh { .. }
+                        | Elu { .. }
+                        | Gelu { .. }
+                        | LeakyRelu { .. }
+                        | HardSigmoid { .. }
+                        | HardSwish { .. }
+                        | Softplus { .. }
+                        | Softsign { .. }
+                        | Identity { .. }
+                        | Clamp { .. }
+                        | Linear { .. }
+                        | Cast { .. }
+                        | IsNaN { .. }
+                        | IsInfinite { .. }
+                        | Where { .. }
+                        | Prelu { .. }
+                        | Triangular { .. }
+                        | Reshape { .. }
+                        | Squeeze { .. }
+                        | Unsqueeze { .. }
+                ),
+            }
         })
     }
 
@@ -430,6 +505,17 @@ impl GraphInfo {
                     shape[3].clone(),
                     shape[4].clone(),
                 ];
+            }
+        }
+        // An axis at or after the merged pair moves left by one.
+        for operation in &mut folded.operations {
+            match operation {
+                Operation::Concat { axis, .. } if *axis >= 2 => *axis -= 1,
+                Operation::Split {
+                    options: Some(options),
+                    ..
+                } if options.axis >= 2 => options.axis -= 1,
+                _ => {}
             }
         }
         folded

@@ -124,7 +124,8 @@ pub(crate) fn webnn_op_to_hiai(op: &Operation) -> Option<&'static str> {
         Operation::Squeeze { .. } => Some("Reshape"),
         Operation::Unsqueeze { .. } => Some("Reshape"),
         Operation::Expand { .. } => Some("Expand"),
-        Operation::CumulativeSum { .. } => Some("CumulativeSum"),
+        // The registered GE operator is `Cumsum`; `CumulativeSum` is not a kernel.
+        Operation::CumulativeSum { .. } => Some("Cumsum"),
 
         // ── Gather / Scatter / Where ─────────────────────────────────
         Operation::Gather { .. } => Some("Gather"),
@@ -580,6 +581,15 @@ mod adapter {
 
     // Extract an f32 from a WebNN `MLNumber` (serde_json::Value number).
     fn json_number_f32(value: &serde_json::Value) -> Option<f32> {
+        // WebNN `MLNumber` allows the non-finite float spellings, which JSON
+        // carries as strings.
+        match value.as_str() {
+            Some("Infinity") | Some("+Infinity") => return Some(f32::INFINITY),
+            Some("-Infinity") => return Some(f32::NEG_INFINITY),
+            Some("NaN") => return Some(f32::NAN),
+            Some(_) => return None,
+            None => {}
+        }
         value
             .as_f64()
             .map(|f| f as f32)
@@ -649,6 +659,166 @@ mod adapter {
         Ok(op)
     }
 
+    /// Emit a Slice of one axis: `size` elements starting at `start`, all other
+    /// axes in full.
+    #[allow(clippy::too_many_arguments)]
+    fn emit_slice_axis(
+        name: &str,
+        x: ddk_CannOperatorHandle,
+        dims: &[i64],
+        axis: usize,
+        start: i64,
+        size: i64,
+        extra_ops: &mut Vec<ddk_CannOperatorHandle>,
+    ) -> Result<ddk_CannOperatorHandle, GraphError> {
+        let slice = create_op("Slice", name, extra_ops)?;
+        connect_input(slice, "x", x)?;
+        let rank = dims.len();
+        let mut offsets = vec![0i32; rank];
+        offsets[axis] = start as i32;
+        let mut sizes: Vec<i32> = dims.iter().map(|&d| d as i32).collect();
+        sizes[axis] = size as i32;
+        let offsets_const = make_const(
+            &format!("{name}_offsets"),
+            bytemuck::cast_slice(&offsets),
+            &[rank as i64],
+            ddk_CannDataType::CANN_DT_INT32,
+            2,
+        );
+        extra_ops.push(offsets_const);
+        connect_input(slice, "offsets", offsets_const)?;
+        let size_const = make_const(
+            &format!("{name}_size"),
+            bytemuck::cast_slice(&sizes),
+            &[rank as i64],
+            ddk_CannDataType::CANN_DT_INT32,
+            2,
+        );
+        extra_ops.push(size_const);
+        connect_input(slice, "size", size_const)?;
+        Ok(slice)
+    }
+
+    /// Reverse one axis through a Gather with descending constant indices.
+    fn emit_reverse_axis(
+        name: &str,
+        x: ddk_CannOperatorHandle,
+        axis: usize,
+        len: i64,
+        extra_ops: &mut Vec<ddk_CannOperatorHandle>,
+    ) -> Result<ddk_CannOperatorHandle, GraphError> {
+        let gather = create_op("Gather", name, extra_ops)?;
+        connect_input(gather, "x", x)?;
+        let indices: Vec<i32> = (0..len as i32).rev().collect();
+        let indices_const = make_const(
+            &format!("{name}_indices"),
+            bytemuck::cast_slice(&indices),
+            &[indices.len() as i64],
+            ddk_CannDataType::CANN_DT_INT32,
+            2,
+        );
+        extra_ops.push(indices_const);
+        connect_input(gather, "indices", indices_const)?;
+        set_int64_attr(gather, "axis", axis as i64);
+        Ok(gather)
+    }
+
+    /// Concatenate operator handles along `axis` (ConcatD dynamic inputs).
+    fn emit_concat_handles(
+        name: &str,
+        parts: &[ddk_CannOperatorHandle],
+        axis: usize,
+        extra_ops: &mut Vec<ddk_CannOperatorHandle>,
+    ) -> Result<ddk_CannOperatorHandle, GraphError> {
+        let concat = create_op("Concat", name, extra_ops)?;
+        let x_name = std::ffi::CString::new("x").unwrap();
+        let n = parts.len() as u32;
+        unsafe { ddk_cann_operator_create_dynamic_input(concat, x_name.as_ptr(), n) };
+        for (i, &handle) in parts.iter().enumerate() {
+            let status = unsafe {
+                ddk_cann_operator_set_dynamic_input_by_index(
+                    concat,
+                    x_name.as_ptr(),
+                    (i + 1) as u32,
+                    handle,
+                )
+            };
+            if status != 0 {
+                return Err(GraphError::ConversionFailed {
+                    format: "cann".into(),
+                    reason: format!("cann_operator_set_dynamic_input_by_index failed: {status}"),
+                });
+            }
+        }
+        set_int64_attr(concat, "concat_dim", axis as i64);
+        set_int64_attr(concat, "N", parts.len() as i64);
+        Ok(concat)
+    }
+
+    /// One padding block on `axis` for the pad decomposition.
+    #[allow(clippy::too_many_arguments)]
+    fn emit_pad_block(
+        name: &str,
+        x: ddk_CannOperatorHandle,
+        dims: &[i64],
+        axis: usize,
+        count: i64,
+        from_start: bool,
+        mode: crate::operator_enums::MLPaddingMode,
+        fill: f32,
+        dtype: DataType,
+        extra_ops: &mut Vec<ddk_CannOperatorHandle>,
+    ) -> Result<ddk_CannOperatorHandle, GraphError> {
+        match mode {
+            crate::operator_enums::MLPaddingMode::Constant => {
+                // A Const tensor cannot feed Concat on this DDK, so the fill
+                // value is computed from the (already present) source:
+                // x * 0 + value, then sliced down to the block.
+                let zero = make_const(
+                    &format!("{name}_zero"),
+                    &value_const_bytes(dtype, &[0.0]),
+                    &[1],
+                    cann_data_type(dtype),
+                    0,
+                );
+                extra_ops.push(zero);
+                let mul = create_op("Mul", &format!("{name}_mul"), extra_ops)?;
+                connect_input(mul, "x1", x)?;
+                connect_input(mul, "x2", zero)?;
+                let value = make_const(
+                    &format!("{name}_value"),
+                    &value_const_bytes(dtype, &[fill]),
+                    &[1],
+                    cann_data_type(dtype),
+                    0,
+                );
+                extra_ops.push(value);
+                let add = create_op("Add", &format!("{name}_add"), extra_ops)?;
+                connect_input(add, "x1", mul)?;
+                connect_input(add, "x2", value)?;
+                emit_slice_axis(name, add, dims, axis, 0, count, extra_ops)
+            }
+            crate::operator_enums::MLPaddingMode::Edge => {
+                let index = if from_start { 0 } else { dims[axis] - 1 };
+                let slice = emit_slice_axis(name, x, dims, axis, index, 1, extra_ops)?;
+                if count == 1 {
+                    return Ok(slice);
+                }
+                let parts = vec![slice; count as usize];
+                emit_concat_handles(&format!("{name}_rep"), &parts, axis, extra_ops)
+            }
+            crate::operator_enums::MLPaddingMode::Reflection => {
+                let (start, size) = if from_start {
+                    (1, count)
+                } else {
+                    (dims[axis] - 1 - count, count)
+                };
+                let slice = emit_slice_axis(name, x, dims, axis, start, size, extra_ops)?;
+                emit_reverse_axis(&format!("{name}_rev"), slice, axis, size, extra_ops)
+            }
+        }
+    }
+
     // Connect `name` input on `op` to `handle`.
     fn connect_input(
         op: ddk_CannOperatorHandle,
@@ -686,6 +856,56 @@ mod adapter {
         }
         let handle = emit_operand_cast_chain(src_id, src, dst, tag, handles, split_out, extra_ops)?;
         connect_input(op, name, handle)
+    }
+
+    /// Connect the `indices` operand of a Gather-family kernel: it wants int32,
+    /// so an int64 index tensor goes through the i64 -> i32 Cast.
+    fn connect_gather_indices(
+        op: ddk_CannOperatorHandle,
+        indices: u32,
+        graph: &GraphInfo,
+        handles: &[ddk_CannOperatorHandle],
+        split_out: &std::collections::HashMap<u32, u32>,
+        extra_ops: &mut Vec<ddk_CannOperatorHandle>,
+    ) -> Result<(), GraphError> {
+        let dtype = graph.operands[indices as usize].descriptor.data_type;
+        if dtype == DataType::Int64 {
+            // A constant index tensor is re-emitted as int32 on the host (a
+            // Cast of a constant is rejected); runtime values go through the
+            // i64 -> i32 Cast.
+            let mut dims = descriptor_dims(&graph.operands[indices as usize].descriptor);
+            if dims.is_empty() {
+                dims = vec![1];
+            }
+            let values = graph
+                .constant_operand_ids_to_handles
+                .get(&indices)
+                .and_then(|c| const_values_f32(&c.data, DataType::Int64));
+            if let Some(values) = values {
+                let ints: Vec<i32> = values.iter().map(|&v| v as i32).collect();
+                let constant = make_const(
+                    &format!("gather_idx_{indices}"),
+                    bytemuck::cast_slice(&ints),
+                    &dims,
+                    ddk_CannDataType::CANN_DT_INT32,
+                    0,
+                );
+                extra_ops.push(constant);
+                return connect_input(op, "indices", constant);
+            }
+            let cast = emit_operand_cast_chain(
+                indices,
+                DataType::Int64,
+                DataType::Int32,
+                &format!("gather_idx_{indices}"),
+                handles,
+                split_out,
+                extra_ops,
+            )?;
+            connect_input(op, "indices", cast)
+        } else {
+            connect_src_input(op, "indices", indices, handles, split_out)
+        }
     }
 
     // Connect source operand `src_id` (which may be a Split output slot) to
@@ -1159,6 +1379,12 @@ mod adapter {
                 .chunks_exact(4)
                 .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32)
                 .collect(),
+            DataType::Int64 => data
+                .chunks_exact(8)
+                .map(|c| {
+                    i64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) as f32
+                })
+                .collect(),
             _ => return None,
         })
     }
@@ -1489,23 +1715,42 @@ mod adapter {
                 .collect()
         };
         let mut y = if axes.is_empty() {
-            // Reducing over no axes leaves the variance at zero, so the
-            // normalized value is zero everywhere; scale and bias still apply.
-            let dims = if in_dims.is_empty() {
-                vec![1]
-            } else {
-                in_dims.to_vec()
-            };
-            let count: usize = dims.iter().map(|&d| d.max(1) as usize).product();
-            let zeros = make_const(
-                &format!("{name}_zeros"),
-                &value_const_bytes(dtype, &vec![0.0; count]),
-                &dims,
-                cann_data_type(dtype),
-                0,
-            );
-            extra_ops.push(zeros);
-            zeros
+            // Reducing over no axes leaves the normalized value at zero, so
+            // `scale * 0 + bias` is the expanded bias (and zero without one).
+            // The bias is emitted directly: kernels fed only by constants do
+            // not run on this DDK.
+            match opts.bias {
+                Some(bias_id) => emit_expanded_param(
+                    &format!("{name}_bias"),
+                    bias_id,
+                    in_dims,
+                    &aligned_dims(
+                        &descriptor_dims(&graph.operands[bias_id as usize].descriptor),
+                        in_dims.len(),
+                    ),
+                    graph,
+                    handles,
+                    split_out,
+                    extra_ops,
+                )?,
+                None => {
+                    let dims = if in_dims.is_empty() {
+                        vec![1]
+                    } else {
+                        in_dims.to_vec()
+                    };
+                    let count: usize = dims.iter().map(|&d| d.max(1) as usize).product();
+                    let zeros = make_const(
+                        &format!("{name}_zeros"),
+                        &value_const_bytes(dtype, &vec![0.0; count]),
+                        &dims,
+                        cann_data_type(dtype),
+                        0,
+                    );
+                    extra_ops.push(zeros);
+                    zeros
+                }
+            }
         } else {
             let (centered, denom) = emit_normalize_core(
                 x,
@@ -1540,7 +1785,12 @@ mod adapter {
                 reshape
             }
         };
+        // With no axes the bias was already emitted above (scale has nothing
+        // to apply to), so the parameter loop only runs for real reductions.
         for (id, suffix) in [(opts.scale, "scale"), (opts.bias, "bias")] {
+            if axes.is_empty() {
+                break;
+            }
             let Some(param_id) = id else { continue };
             let param = if perm.is_empty() {
                 emit_expanded_param(
@@ -1676,7 +1926,9 @@ mod adapter {
     }
 
     // Reorder a conv/conv-transpose filter to OIHW (dequantize + host
-    // transpose). `None` if already OIHW or not a 4-D const.
+    // transpose), optionally flipping the spatial axes 180 degrees (the
+    // convTranspose emulation runs a correlation and needs the flipped
+    // kernel). `None` when the filter stays as-is.
     fn filter_to_oihw(
         graph: &GraphInfo,
         filter_id: u32,
@@ -2106,6 +2358,12 @@ mod adapter {
         let rewritten = super::rewrite_attention_5d(graph);
         let graph = rewritten.as_ref().unwrap_or(graph);
 
+        // Constant-only operations are evaluated on the host: the DDK rejects a
+        // model whose output does not depend on a graph input, and several
+        // kernels fail or abort when fed a `Const` operator (see `cann_fold`).
+        let const_folded = crate::converters::cann_fold::fold_constant_subgraphs(graph);
+        let graph = const_folded.as_ref().unwrap_or(graph);
+
         // `rewrite_attention_5d` matches one pattern, so a rank-5 operand surviving it reaches a
         // 4-D-only kernel. Warn; the device run reports the rest.
         let rank5 = super::live_operands_rank_over_4(graph);
@@ -2229,13 +2487,10 @@ mod adapter {
         const_ids.sort_unstable();
         for const_id in const_ids {
             let constant_data = &graph.constant_operand_ids_to_handles[&const_id];
-            let name = CString::new(
-                graph.operands[const_id as usize]
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| format!("const_{const_id}")),
-            )
-            .unwrap();
+            // GE rejects duplicate operator names. A folded output operand
+            // carries the graph output's name, which the NetOutput op also
+            // uses, so every Const gets a generated name.
+            let name = CString::new(format!("const_{const_id}")).unwrap();
 
             let const_op = unsafe { ddk_cann_op_const_with_name(name.as_ptr()) };
             if const_op.is_null() {
@@ -2592,6 +2847,75 @@ mod adapter {
                 continue;
             }
 
+            // hardSigmoid with non-default alpha/beta: the DDK kernel ignores
+            // the WebNN options, so clamp(alpha * x + beta, 0, 1) is emitted
+            // explicitly.
+            if let Operation::HardSigmoid {
+                input,
+                options,
+                outputs,
+            } = op
+            {
+                let alpha = options.as_ref().map(|o| o.alpha as f32).unwrap_or(0.2);
+                let beta = options.as_ref().map(|o| o.beta as f32).unwrap_or(0.5);
+                if alpha != 0.2 || beta != 0.5 {
+                    let out_id = outputs[0];
+                    let dtype = graph.operands[out_id as usize].descriptor.data_type;
+                    let mul =
+                        create_op("Mul", &format!("hsig_mul_{out_id}"), &mut guard.extra_ops)?;
+                    connect_src_input(mul, "x1", *input, &handles, &split_out)?;
+                    let alpha_const = make_const(
+                        &format!("hsig_alpha_{out_id}"),
+                        &value_const_bytes(dtype, &[alpha]),
+                        &[1],
+                        cann_data_type(dtype),
+                        0,
+                    );
+                    guard.extra_ops.push(alpha_const);
+                    connect_input(mul, "x2", alpha_const)?;
+                    let add =
+                        create_op("Add", &format!("hsig_add_{out_id}"), &mut guard.extra_ops)?;
+                    connect_input(add, "x1", mul)?;
+                    let beta_const = make_const(
+                        &format!("hsig_beta_{out_id}"),
+                        &value_const_bytes(dtype, &[beta]),
+                        &[1],
+                        cann_data_type(dtype),
+                        0,
+                    );
+                    guard.extra_ops.push(beta_const);
+                    connect_input(add, "x2", beta_const)?;
+
+                    // ClipByValue reads f32 bounds at the input shape.
+                    let dims = descriptor_dims(&graph.operands[*input as usize].descriptor);
+                    let bound_dims = if dims.is_empty() || dims.iter().any(|&d| d <= 0) {
+                        vec![1]
+                    } else {
+                        dims
+                    };
+                    let bound_count: usize = bound_dims.iter().map(|&d| d as usize).product();
+                    let clip = create_op(
+                        "Clamp",
+                        &format!("hsig_clip_{out_id}"),
+                        &mut guard.extra_ops,
+                    )?;
+                    connect_input(clip, "x", add)?;
+                    for (name, value) in [("clip_value_min", 0.0f32), ("clip_value_max", 1.0f32)] {
+                        let bound = make_const(
+                            &format!("hsig_{name}_{out_id}"),
+                            &value_const_bytes(DataType::Float32, &vec![value; bound_count]),
+                            &bound_dims,
+                            ddk_CannDataType::CANN_DT_FLOAT,
+                            2,
+                        );
+                        guard.extra_ops.push(bound);
+                        connect_input(clip, name, bound)?;
+                    }
+                    handles[out_id as usize] = clip;
+                    continue;
+                }
+            }
+
             // PReLU is decomposed:
             // prelu(x, slope) = max(0, x) + slope * min(0, x)
             if let Operation::Prelu {
@@ -2672,6 +2996,207 @@ mod adapter {
                 }
                 guard.compute_ops.push(output);
                 continue;
+            }
+
+            // pad: the DDK Pad kernel only zero-pads, so a non-zero constant
+            // fill and the edge/reflection modes are decomposed into
+            // Slice/Reverse/Concat along each axis.
+            if let Operation::Pad {
+                input,
+                beginning_padding,
+                ending_padding,
+                options,
+                outputs,
+            } = op
+            {
+                let out_id = outputs[0];
+                let dtype = graph.operands[out_id as usize].descriptor.data_type;
+                let mode = options
+                    .as_ref()
+                    .map(|o| o.mode)
+                    .unwrap_or(crate::operator_enums::MLPaddingMode::Constant);
+                let fill = options
+                    .as_ref()
+                    .and_then(|o| o.value.as_ref())
+                    .and_then(json_number_f32)
+                    .unwrap_or(0.0);
+                let in_dims = descriptor_dims(&graph.operands[*input as usize].descriptor);
+                let rank = in_dims.len();
+                let decompose = matches!(dtype, DataType::Float32 | DataType::Float16)
+                    && (1..=4).contains(&rank)
+                    && (mode != crate::operator_enums::MLPaddingMode::Constant || fill != 0.0);
+                if decompose {
+                    // Promote the source to a handle (also routes Split slots).
+                    let reshape =
+                        create_op("Reshape", &format!("pad_in_{out_id}"), &mut guard.extra_ops)?;
+                    connect_src_input(reshape, "x", *input, &handles, &split_out)?;
+                    let shape_vals: Vec<i32> = in_dims.iter().map(|&d| d as i32).collect();
+                    let shape_const = make_const(
+                        &format!("pad_in_shape_{out_id}"),
+                        bytemuck::cast_slice(&shape_vals),
+                        &[shape_vals.len() as i64],
+                        ddk_CannDataType::CANN_DT_INT32,
+                        2,
+                    );
+                    guard.extra_ops.push(shape_const);
+                    connect_input(reshape, "shape", shape_const)?;
+                    let mut cur = reshape;
+                    let mut cur_dims = in_dims.clone();
+                    for axis in 0..rank {
+                        let before = beginning_padding.get(axis).copied().unwrap_or(0) as i64;
+                        let after = ending_padding.get(axis).copied().unwrap_or(0) as i64;
+                        if before == 0 && after == 0 {
+                            continue;
+                        }
+                        let mut parts: Vec<ddk_CannOperatorHandle> = Vec::with_capacity(3);
+                        if before > 0 {
+                            parts.push(emit_pad_block(
+                                &format!("pad_before_{axis}_{out_id}"),
+                                cur,
+                                &cur_dims,
+                                axis,
+                                before,
+                                true,
+                                mode,
+                                fill,
+                                dtype,
+                                &mut guard.extra_ops,
+                            )?);
+                        }
+                        parts.push(cur);
+                        if after > 0 {
+                            parts.push(emit_pad_block(
+                                &format!("pad_after_{axis}_{out_id}"),
+                                cur,
+                                &cur_dims,
+                                axis,
+                                after,
+                                false,
+                                mode,
+                                fill,
+                                dtype,
+                                &mut guard.extra_ops,
+                            )?);
+                        }
+                        cur = emit_concat_handles(
+                            &format!("pad_concat_{axis}_{out_id}"),
+                            &parts,
+                            axis,
+                            &mut guard.extra_ops,
+                        )?;
+                        cur_dims[axis] += before + after;
+                    }
+                    let mut out_dims = descriptor_dims(&graph.operands[out_id as usize].descriptor);
+                    if out_dims.is_empty() {
+                        out_dims = vec![1];
+                    }
+                    if cur_dims != out_dims {
+                        let final_reshape = create_op(
+                            "Reshape",
+                            &format!("pad_out_{out_id}"),
+                            &mut guard.extra_ops,
+                        )?;
+                        connect_input(final_reshape, "x", cur)?;
+                        let shape_vals: Vec<i32> = out_dims.iter().map(|&d| d as i32).collect();
+                        let shape_const = make_const(
+                            &format!("pad_out_shape_{out_id}"),
+                            bytemuck::cast_slice(&shape_vals),
+                            &[shape_vals.len() as i64],
+                            ddk_CannDataType::CANN_DT_INT32,
+                            2,
+                        );
+                        guard.extra_ops.push(shape_const);
+                        connect_input(final_reshape, "shape", shape_const)?;
+                        cur = final_reshape;
+                    }
+                    handles[out_id as usize] = cur;
+                    continue;
+                }
+            }
+
+            // gatherElements: with the WebNN shape contract (indices matches
+            // the input except on `axis`) the output equals a plain Gather
+            // along `axis`. Constant indices are normalized on the host so
+            // negative values wrap; runtime int64 indices go through the
+            // i64 -> i32 cast. A runtime index tensor with negative values
+            // cannot be normalized on this DDK.
+            if let Operation::GatherElements {
+                input,
+                indices,
+                batch_dimensions,
+                options,
+                outputs,
+            } = op
+            {
+                let out_id = outputs[0];
+                let x_dtype = graph.operands[*input as usize].descriptor.data_type;
+                let idx_dtype = graph.operands[*indices as usize].descriptor.data_type;
+                let axis = options.as_ref().map(|o| o.axis as usize).unwrap_or(0);
+                let out_dims = descriptor_dims(&graph.operands[*indices as usize].descriptor);
+                let rank = out_dims.len();
+                // The DDK Gather kernel only accepts rank-1 index tensors, so
+                // only the 1-D element gather can use it.
+                let supported = batch_dimensions.unwrap_or(0) == 0
+                    && matches!(x_dtype, DataType::Float32 | DataType::Float16)
+                    && matches!(idx_dtype, DataType::Int32 | DataType::Int64)
+                    && rank == 1
+                    && axis == 0;
+                if supported {
+                    let dim = descriptor_dims(&graph.operands[*input as usize].descriptor)[axis];
+                    let gather = create_op(
+                        "Gather",
+                        &format!("ge_gather_{out_id}"),
+                        &mut guard.extra_ops,
+                    )?;
+                    connect_src_input(gather, "x", *input, &handles, &split_out)?;
+                    set_int64_attr(gather, "axis", axis as i64);
+                    if let Some(corpus) = graph
+                        .constant_operand_ids_to_handles
+                        .get(indices)
+                        .and_then(|c| const_values_f32(&c.data, idx_dtype))
+                    {
+                        let normalized: Vec<i32> = corpus
+                            .into_iter()
+                            .map(|v| {
+                                let v = v as i64;
+                                (if v < 0 { v + dim } else { v }) as i32
+                            })
+                            .collect();
+                        let constant = make_const(
+                            &format!("ge_idx_{out_id}"),
+                            bytemuck::cast_slice(&normalized),
+                            &out_dims,
+                            ddk_CannDataType::CANN_DT_INT32,
+                            0,
+                        );
+                        guard.extra_ops.push(constant);
+                        connect_input(gather, "indices", constant)?;
+                    } else {
+                        connect_gather_indices(
+                            gather,
+                            *indices,
+                            graph,
+                            &handles,
+                            &split_out,
+                            &mut guard.extra_ops,
+                        )?;
+                    }
+                    let reshape =
+                        create_op("Reshape", &format!("ge_out_{out_id}"), &mut guard.extra_ops)?;
+                    connect_input(reshape, "x", gather)?;
+                    let shape_vals: Vec<i32> = out_dims.iter().map(|&d| d as i32).collect();
+                    let shape_const = make_const(
+                        &format!("ge_out_shape_{out_id}"),
+                        bytemuck::cast_slice(&shape_vals),
+                        &[shape_vals.len() as i64],
+                        ddk_CannDataType::CANN_DT_INT32,
+                        2,
+                    );
+                    guard.extra_ops.push(shape_const);
+                    connect_input(reshape, "shape", shape_const)?;
+                    handles[out_id as usize] = reshape;
+                    continue;
+                }
             }
 
             // Resample2d picks ResizeNearestNeighbor vs ResizeBilinear based
@@ -2855,7 +3380,24 @@ mod adapter {
             {
                 let out_id = outputs[0];
                 let neg = create_op("Neg", &format!("argmin_neg_{out_id}"), &mut guard.extra_ops)?;
-                connect_src_input(neg, "x", *input, &handles, &split_out)?;
+                let in_dtype = graph.operands[*input as usize].descriptor.data_type;
+                // int8/uint8 are exact in f32; wider integers are not, so
+                // they keep their (failing) native path instead of a wrong
+                // comparison.
+                if matches!(in_dtype, DataType::Int8 | DataType::Uint8) {
+                    let x32 = emit_operand_cast_chain(
+                        *input,
+                        in_dtype,
+                        DataType::Float32,
+                        &format!("argmin_x_f32_{out_id}"),
+                        &handles,
+                        &split_out,
+                        &mut guard.extra_ops,
+                    )?;
+                    connect_input(neg, "x", x32)?;
+                } else {
+                    connect_src_input(neg, "x", *input, &handles, &split_out)?;
+                }
 
                 let argmax = create_op(
                     "ArgMax",
@@ -3367,11 +3909,34 @@ mod adapter {
             {
                 let out_id = outputs[0];
                 let opts = options.clone().unwrap_or_default();
-                let in_dims = descriptor_dims(&graph.operands[*input as usize].descriptor);
+                let mut in_dims = descriptor_dims(&graph.operands[*input as usize].descriptor);
+                let (x_handle, x_id) = if in_dims.is_empty() {
+                    // The device has no rank-0 tensors; the scalar runs as [1].
+                    in_dims = vec![1];
+                    let reshape = create_op(
+                        "Reshape",
+                        &format!("layernorm_promote_{out_id}"),
+                        &mut guard.extra_ops,
+                    )?;
+                    connect_src_input(reshape, "x", *input, &handles, &split_out)?;
+                    let one = [1i32];
+                    let shape_const = make_const(
+                        &format!("layernorm_promote_shape_{out_id}"),
+                        bytemuck::cast_slice(&one),
+                        &[1],
+                        ddk_CannDataType::CANN_DT_INT32,
+                        2,
+                    );
+                    guard.extra_ops.push(shape_const);
+                    connect_input(reshape, "shape", shape_const)?;
+                    (reshape, None)
+                } else {
+                    (handles[*input as usize], Some(*input))
+                };
                 let out_handle = emit_layer_norm(
                     &opts,
-                    handles[*input as usize],
-                    Some(*input),
+                    x_handle,
+                    x_id,
                     &in_dims,
                     graph.operands[*input as usize].descriptor.data_type,
                     &format!("layernorm_{out_id}"),
@@ -3556,14 +4121,18 @@ mod adapter {
                 let out_id = outputs[0];
                 let dtype = graph.operands[out_id as usize].descriptor.data_type;
                 if matches!(dtype, DataType::Float16 | DataType::Float32) {
+                    // A NaN bound behaves as an absent one (the reference
+                    // clamps to the input value).
                     let min_value = options
                         .as_ref()
                         .and_then(|o| o.min_value.as_ref())
-                        .and_then(json_number_f32);
+                        .and_then(json_number_f32)
+                        .filter(|v| !v.is_nan());
                     let max_value = options
                         .as_ref()
                         .and_then(|o| o.max_value.as_ref())
-                        .and_then(json_number_f32);
+                        .and_then(json_number_f32)
+                        .filter(|v| !v.is_nan());
                     if min_value.is_none() && max_value.is_none() {
                         // WebNN defaults to (-infinity, +infinity), so clamp is
                         // the identity. ClipByValue evaluates in f16, so the
@@ -3602,11 +4171,11 @@ mod adapter {
                         handles[out_id as usize] = out;
                         continue;
                     }
-                    // WebNN defaults to unbounded; use the f16 range because
-                    // the NPU evaluates in f16 and f32::MAX becomes infinity.
-                    let (default_min, default_max) = (-65504.0, 65504.0);
-                    let min = min_value.unwrap_or(default_min);
-                    let max = max_value.unwrap_or(default_max);
+                    // WebNN defaults to unbounded. ±infinity keeps large f32
+                    // values and non-finite inputs intact (the earlier
+                    // ±65504 defaults clipped them).
+                    let min = min_value.unwrap_or(f32::NEG_INFINITY);
+                    let max = max_value.unwrap_or(f32::INFINITY);
                     // `ClipByValue` does not broadcast a one-element bound on
                     // this DDK (the model build fails), so the bounds are
                     // emitted at the input shape. They stay f32 because the
@@ -3634,6 +4203,70 @@ mod adapter {
                         connect_input(clip, name, bound)?;
                     }
                     handles[out_id as usize] = clip;
+                    continue;
+                } else if matches!(dtype, DataType::Int8 | DataType::Uint8 | DataType::Int32) {
+                    // ClipByValue has no integer form; clip in f32 and convert
+                    // back (int8/uint8 values are exact in f16, int32 values up
+                    // to the f16 mantissa).
+                    let min_value = options
+                        .as_ref()
+                        .and_then(|o| o.min_value.as_ref())
+                        .and_then(json_number_f32)
+                        .filter(|v| !v.is_nan());
+                    let max_value = options
+                        .as_ref()
+                        .and_then(|o| o.max_value.as_ref())
+                        .and_then(json_number_f32)
+                        .filter(|v| !v.is_nan());
+                    if min_value.is_none() && max_value.is_none() {
+                        let handle = handles[*input as usize];
+                        if let Some(&slot) = split_out.get(input) {
+                            split_out.insert(out_id, slot);
+                        }
+                        handles[out_id as usize] = handle;
+                        continue;
+                    }
+                    let x32 = emit_operand_cast_chain(
+                        *input,
+                        dtype,
+                        DataType::Float32,
+                        &format!("clamp_x_f32_{out_id}"),
+                        &handles,
+                        &split_out,
+                        &mut guard.extra_ops,
+                    )?;
+                    let in_dims = descriptor_dims(&graph.operands[*input as usize].descriptor);
+                    let bound_dims = if in_dims.is_empty() || in_dims.iter().any(|&d| d <= 0) {
+                        vec![1]
+                    } else {
+                        in_dims
+                    };
+                    let bound_count: usize = bound_dims.iter().map(|&d| d as usize).product();
+                    let clip =
+                        create_op("Clamp", &format!("clamp_{out_id}"), &mut guard.extra_ops)?;
+                    connect_input(clip, "x", x32)?;
+                    for (name, value) in [
+                        ("clip_value_min", min_value.unwrap_or(f32::NEG_INFINITY)),
+                        ("clip_value_max", max_value.unwrap_or(f32::INFINITY)),
+                    ] {
+                        let bound = make_const(
+                            &format!("clamp_{name}_{out_id}"),
+                            &value_const_bytes(DataType::Float32, &vec![value; bound_count]),
+                            &bound_dims,
+                            ddk_CannDataType::CANN_DT_FLOAT,
+                            0,
+                        );
+                        guard.extra_ops.push(bound);
+                        connect_input(clip, name, bound)?;
+                    }
+                    let back = emit_cast_chain(
+                        clip,
+                        DataType::Float32,
+                        dtype,
+                        &format!("clamp_out_{out_id}"),
+                        &mut guard.extra_ops,
+                    )?;
+                    handles[out_id as usize] = back;
                     continue;
                 }
             }
@@ -3718,8 +4351,10 @@ mod adapter {
                 continue;
             }
 
-            // gemm: `GemmD` only accepts f32 operands, so f16 inputs are
-            // cast to f32 and the result back to f16.
+            // gemm: `GemmD` only accepts f32 operands and rejects non-default
+            // (including negative) alpha/beta and a `C` input, so the product
+            // runs with alpha = beta = 1 and the scaling/`C` term is added as
+            // explicit elementwise operations.
             if let Operation::Gemm {
                 a,
                 b,
@@ -3728,7 +4363,22 @@ mod adapter {
             } = op
             {
                 let out_id = outputs[0];
-                if graph.operands[out_id as usize].descriptor.data_type == DataType::Float16 {
+                let dtype = graph.operands[out_id as usize].descriptor.data_type;
+                let (alpha, beta, c_id, transpose_a, transpose_b) = match options.as_ref() {
+                    Some(o) => (
+                        o.alpha as f32,
+                        o.beta as f32,
+                        o.c,
+                        o.a_transpose,
+                        o.b_transpose,
+                    ),
+                    None => (1.0, 1.0, None, false, false),
+                };
+                // f32 gemm with attributes the kernel accepts keeps the plain
+                // generic path (below); intercepting it changed f16 rounding.
+                if dtype == DataType::Float32 && alpha >= 0.0 && beta == 1.0 {
+                    // Fall through to the generic GemmD wiring.
+                } else {
                     let gemm = create_op("Gemm", &format!("gemm_{out_id}"), &mut guard.extra_ops)?;
                     let tag = format!("{out_id}");
                     for (name, id) in [("a", *a), ("b", *b)] {
@@ -3743,33 +4393,132 @@ mod adapter {
                             &mut guard.extra_ops,
                         )?;
                     }
-                    if let Some(o) = options.as_ref() {
-                        set_float_attr(gemm, "alpha", o.alpha as f32);
-                        set_float_attr(gemm, "beta", o.beta as f32);
-                        set_bool_attr(gemm, "transpose_a", o.a_transpose);
-                        set_bool_attr(gemm, "transpose_b", o.b_transpose);
-                        if let Some(c_id) = o.c {
-                            connect_operand_f32(
-                                gemm,
-                                "c",
+                    // The kernel applies a non-negative alpha and beta = 1 itself;
+                    // decomposing those changes f16 rounding enough to fail the
+                    // tolerance, so only the rejected combinations (negative
+                    // alpha, other beta) take the explicit path.
+                    let native = alpha >= 0.0 && beta == 1.0;
+                    set_float_attr(gemm, "alpha", if native { alpha } else { 1.0 });
+                    set_float_attr(gemm, "beta", if native { beta } else { 1.0 });
+                    set_bool_attr(gemm, "transpose_a", transpose_a);
+                    set_bool_attr(gemm, "transpose_b", transpose_b);
+                    if native && let Some(c_id) = c_id {
+                        connect_operand_f32(
+                            gemm,
+                            "c",
+                            c_id,
+                            &tag,
+                            graph,
+                            &handles,
+                            &split_out,
+                            &mut guard.extra_ops,
+                        )?;
+                    }
+
+                    let mut current = gemm;
+                    if !native && alpha != 1.0 {
+                        let mul = create_op(
+                            "Mul",
+                            &format!("gemm_alpha_{out_id}"),
+                            &mut guard.extra_ops,
+                        )?;
+                        connect_input(mul, "x1", current)?;
+                        let alpha_const = make_const(
+                            &format!("gemm_alpha_const_{out_id}"),
+                            bytemuck::cast_slice(&[alpha]),
+                            &[1],
+                            ddk_CannDataType::CANN_DT_FLOAT,
+                            0,
+                        );
+                        guard.extra_ops.push(alpha_const);
+                        connect_input(mul, "x2", alpha_const)?;
+                        current = mul;
+                    }
+                    if !native && let Some(c_id) = c_id {
+                        let out_dims = descriptor_dims(&graph.operands[out_id as usize].descriptor);
+                        let c_dims = descriptor_dims(&graph.operands[c_id as usize].descriptor);
+                        let reshape = aligned_dims(&c_dims, out_dims.len());
+                        // Constants are re-emitted directly in f32 (a Cast rejects
+                        // constant inputs); a runtime f16 operand is cast.
+                        let c32 = if let Some(constant) = emit_const_as(
+                            &format!("gemm_c_{out_id}"),
+                            c_id,
+                            &out_dims,
+                            &reshape,
+                            DataType::Float32,
+                            graph,
+                            &mut guard.extra_ops,
+                        ) {
+                            constant
+                        } else {
+                            let expanded = emit_expanded_param(
+                                &format!("gemm_c_{out_id}"),
                                 c_id,
-                                &tag,
+                                &out_dims,
+                                &reshape,
                                 graph,
                                 &handles,
                                 &split_out,
                                 &mut guard.extra_ops,
                             )?;
-                        }
+                            if graph.operands[c_id as usize].descriptor.data_type
+                                == DataType::Float16
+                            {
+                                emit_cast_chain(
+                                    expanded,
+                                    DataType::Float16,
+                                    DataType::Float32,
+                                    &format!("gemm_c_f32_{out_id}"),
+                                    &mut guard.extra_ops,
+                                )?
+                            } else {
+                                expanded
+                            }
+                        };
+                        let scaled = if beta != 1.0 {
+                            let mul = create_op(
+                                "Mul",
+                                &format!("gemm_beta_{out_id}"),
+                                &mut guard.extra_ops,
+                            )?;
+                            connect_input(mul, "x1", c32)?;
+                            let beta_const = make_const(
+                                &format!("gemm_beta_const_{out_id}"),
+                                bytemuck::cast_slice(&[beta]),
+                                &[1],
+                                ddk_CannDataType::CANN_DT_FLOAT,
+                                0,
+                            );
+                            guard.extra_ops.push(beta_const);
+                            connect_input(mul, "x2", beta_const)?;
+                            mul
+                        } else {
+                            c32
+                        };
+                        let add = create_op(
+                            "Add",
+                            &format!("gemm_c_add_{out_id}"),
+                            &mut guard.extra_ops,
+                        )?;
+                        connect_input(add, "x1", current)?;
+                        connect_input(add, "x2", scaled)?;
+                        current = add;
                     }
-                    let out = create_op(
-                        "Cast",
-                        &format!("gemm_out_f16_{out_id}"),
-                        &mut guard.extra_ops,
-                    )?;
-                    connect_input(out, "x", gemm)?;
-                    set_int64_attr(out, "src_dtype", cann_data_type(DataType::Float32) as i64);
-                    set_int64_attr(out, "dst_dtype", cann_data_type(DataType::Float16) as i64);
-                    handles[out_id as usize] = out;
+                    let result = if dtype == DataType::Float32 {
+                        current
+                    } else {
+                        emit_cast_chain(
+                            current,
+                            DataType::Float32,
+                            dtype,
+                            &format!("gemm_out_{out_id}"),
+                            &mut guard.extra_ops,
+                        )?
+                    };
+                    // `create_op` already appended the Gemm (and its wrappers) to
+                    // the extra ops; a second push would add it to the graph twice
+                    // and GE aborts on the duplicate.
+                    handles[out_id as usize] = result;
                     continue;
                 }
             }
@@ -4347,19 +5096,71 @@ mod adapter {
             // Wire reductions (sum/mean/max/min/product/l2/logSumExp). L1,
             // logSum and sumSquare are decomposed earlier.
             if let Some((input, options, axes_as_attr, keep_dims_attr_name)) = reduce_op_info(op) {
-                let x_name = CString::new("x").unwrap();
-                let status =
-                    unsafe { set_src_input(compute_op, &x_name, input, &handles, &split_out) };
-                if status != 0 {
-                    return Err(GraphError::ConversionFailed {
-                        format: "cann".into(),
-                        reason: format!(
-                            "cann_operator_set_input for {operator_type_name:?} failed"
-                        ),
-                    });
+                let out_id = op_outputs(op)[0];
+                // `axes: []` reduces nothing and is the identity.
+                if matches!(options.as_ref().and_then(|o| o.axes.as_ref()), Some(a) if a.is_empty())
+                {
+                    let mut out_dims = descriptor_dims(&graph.operands[out_id as usize].descriptor);
+                    if out_dims.is_empty() {
+                        out_dims = vec![1];
+                    }
+                    let reshape = create_op(
+                        "Reshape",
+                        &format!("reduce_id_{out_id}"),
+                        &mut guard.extra_ops,
+                    )?;
+                    connect_src_input(reshape, "x", input, &handles, &split_out)?;
+                    let shape_vals: Vec<i32> = out_dims.iter().map(|&d| d as i32).collect();
+                    let shape_const = make_const(
+                        &format!("reduce_id_shape_{out_id}"),
+                        bytemuck::cast_slice(&shape_vals),
+                        &[shape_vals.len() as i64],
+                        ddk_CannDataType::CANN_DT_INT32,
+                        2,
+                    );
+                    guard.extra_ops.push(shape_const);
+                    connect_input(reshape, "shape", shape_const)?;
+                    handles[out_id as usize] = reshape;
+                    unsafe { ddk_cann_operator_destroy(compute_op) };
+                    continue;
                 }
 
-                let axes = reduce_axes(input, options, graph);
+                let x_name = CString::new("x").unwrap();
+                let rank = graph.operands[input as usize].descriptor.shape.len();
+                let axes = if rank == 0 {
+                    // The device has no rank-0 tensors; promote the scalar to
+                    // `[1]` and reduce over that axis.
+                    let reshape = create_op(
+                        "Reshape",
+                        &format!("reduce_promote_{out_id}"),
+                        &mut guard.extra_ops,
+                    )?;
+                    connect_src_input(reshape, "x", input, &handles, &split_out)?;
+                    let one = [1i32];
+                    let shape_const = make_const(
+                        &format!("reduce_promote_shape_{out_id}"),
+                        bytemuck::cast_slice(&one),
+                        &[1],
+                        ddk_CannDataType::CANN_DT_INT32,
+                        2,
+                    );
+                    guard.extra_ops.push(shape_const);
+                    connect_input(reshape, "shape", shape_const)?;
+                    connect_input(compute_op, "x", reshape)?;
+                    vec![0i32]
+                } else {
+                    let status =
+                        unsafe { set_src_input(compute_op, &x_name, input, &handles, &split_out) };
+                    if status != 0 {
+                        return Err(GraphError::ConversionFailed {
+                            format: "cann".into(),
+                            reason: format!(
+                                "cann_operator_set_input for {operator_type_name:?} failed"
+                            ),
+                        });
+                    }
+                    reduce_axes(input, options, graph)
+                };
                 let keep_dims = options.as_ref().map(|o| o.keep_dimensions).unwrap_or(false);
                 let keep_dims_name = CString::new(keep_dims_attr_name).unwrap();
 
@@ -5046,7 +5847,24 @@ mod adapter {
 
                 let x_name = CString::new("x").unwrap();
                 let axis_name = CString::new("axis").unwrap();
-                unsafe { set_src_input(compute_op, &x_name, *input, &handles, &split_out) };
+                let in_dtype = graph.operands[*input as usize].descriptor.data_type;
+                // int8/uint8 are exact in f32; wider integers are not, so
+                // they keep their (failing) native path instead of a wrong
+                // comparison.
+                if matches!(in_dtype, DataType::Int8 | DataType::Uint8) {
+                    let x32 = emit_operand_cast_chain(
+                        *input,
+                        in_dtype,
+                        DataType::Float32,
+                        &format!("argmax_x_f32_{}", outputs[0]),
+                        &handles,
+                        &split_out,
+                        &mut guard.extra_ops,
+                    )?;
+                    connect_input(compute_op, "x", x32)?;
+                } else {
+                    unsafe { set_src_input(compute_op, &x_name, *input, &handles, &split_out) };
+                }
                 unsafe {
                     ddk_cann_operator_set_input(compute_op, axis_name.as_ptr(), axis_operator);
                 }
@@ -5300,7 +6118,10 @@ mod adapter {
                 }
             }
 
-            // Wire Gemm via hiai::op::GemmD (a, b, optional c + alpha/beta/transpose).
+            // Wire Gemm via hiai::op::GemmD (a, b, optional c +
+            // alpha/beta/transpose). Reached for f32 gemm with attributes the
+            // kernel accepts; the dedicated block handles f16 and the rejected
+            // attribute combinations.
             if let Operation::Gemm { a, b, options, .. } = op {
                 connect_src_input(compute_op, "a", *a, &handles, &split_out)?;
                 connect_src_input(compute_op, "b", *b, &handles, &split_out)?;
@@ -5438,19 +6259,96 @@ mod adapter {
                 input,
                 indices,
                 options,
+                outputs,
                 ..
             } = op
             {
                 connect_src_input(compute_op, "x", *input, &handles, &split_out)?;
-                connect_src_input(compute_op, "indices", *indices, &handles, &split_out)?;
+                connect_gather_indices(
+                    compute_op,
+                    *indices,
+                    graph,
+                    &handles,
+                    &split_out,
+                    &mut guard.extra_ops,
+                )?;
                 let axis = options.as_ref().map(|o| o.axis as i64).unwrap_or(0);
                 set_int64_attr(compute_op, "axis", axis);
+
+                // A 0-D (scalar) index consumer loses the indexed axis, but the
+                // DDK has no rank-0 tensors: the indices reach it as `[1]`, so
+                // the gather output keeps a size-1 axis. Reshape it away.
+                let idx_rank = graph.operands[*indices as usize].descriptor.shape.len();
+                if idx_rank == 0 {
+                    let reshape = create_op(
+                        "Reshape",
+                        &format!("gather_squeeze_{}", outputs[0]),
+                        &mut guard.extra_ops,
+                    )?;
+                    connect_input(reshape, "x", compute_op)?;
+                    let mut out_dims =
+                        descriptor_dims(&graph.operands[outputs[0] as usize].descriptor);
+                    if out_dims.is_empty() {
+                        // A scalar output is one element on the device.
+                        out_dims = vec![1];
+                    }
+                    let shape_vals: Vec<i32> = out_dims.iter().map(|&d| d as i32).collect();
+                    let shape_const = make_const(
+                        &format!("gather_squeeze_shape_{}", outputs[0]),
+                        bytemuck::cast_slice(&shape_vals),
+                        &[shape_vals.len() as i64],
+                        ddk_CannDataType::CANN_DT_INT32,
+                        2,
+                    );
+                    guard.extra_ops.push(shape_const);
+                    connect_input(reshape, "shape", shape_const)?;
+                    handles[outputs[0] as usize] = reshape;
+                    guard.compute_ops.push(compute_op);
+                    continue;
+                }
             }
 
-            // Wire GatherND via hiai::op::GatherNd (x + indices).
+            // Wire GatherND via hiai::op::GatherNd (x + indices). Negative
+            // constant indices wrap per their coordinate's input dimension.
             if let Operation::GatherND { input, indices, .. } = op {
                 connect_src_input(compute_op, "x", *input, &handles, &split_out)?;
-                connect_src_input(compute_op, "indices", *indices, &handles, &split_out)?;
+                let idx_dtype = graph.operands[*indices as usize].descriptor.data_type;
+                let normalized = graph
+                    .constant_operand_ids_to_handles
+                    .get(indices)
+                    .and_then(|c| const_values_f32(&c.data, idx_dtype));
+                let x_dims = descriptor_dims(&graph.operands[*input as usize].descriptor);
+                let idx_dims = descriptor_dims(&graph.operands[*indices as usize].descriptor);
+                let coords = idx_dims.last().copied().unwrap_or(0) as usize;
+                if let Some(mut values) = normalized.filter(|values| {
+                    values.iter().any(|&v| v < 0.0) && coords > 0 && coords <= x_dims.len()
+                }) {
+                    for (flat, value) in values.iter_mut().enumerate() {
+                        if *value < 0.0 {
+                            let slot = flat % coords;
+                            *value += x_dims[slot] as f32;
+                        }
+                    }
+                    let ints: Vec<i32> = values.iter().map(|&v| v as i32).collect();
+                    let constant = make_const(
+                        &format!("gathernd_idx_{}", op_outputs(op)[0]),
+                        bytemuck::cast_slice(&ints),
+                        &idx_dims,
+                        ddk_CannDataType::CANN_DT_INT32,
+                        0,
+                    );
+                    guard.extra_ops.push(constant);
+                    connect_input(compute_op, "indices", constant)?;
+                } else {
+                    connect_gather_indices(
+                        compute_op,
+                        *indices,
+                        graph,
+                        &handles,
+                        &split_out,
+                        &mut guard.extra_ops,
+                    )?;
+                }
             }
 
             // Wire ScatterND via hiai::op::ScatterNdUpdate.
@@ -5491,6 +6389,87 @@ mod adapter {
             }
 
             guard.compute_ops.push(compute_op);
+        }
+
+        // ── 3b. Anchor data-independent outputs ─────────────────────────
+        // The DDK rejects a model whose output does not depend on a graph
+        // input, so each constant-only output is routed through a
+        // value-preserving `Sub(h, Mul(anchor, 0))` fed by a synthetic Data
+        // input (dispatch supplies a zero element for it).
+        if graph.needs_const_anchor() {
+            let anchor_name = CString::new("rustnn_const_anchor").unwrap();
+            let anchor = unsafe { ddk_cann_op_data_with_name(anchor_name.as_ptr()) };
+            if anchor.is_null() {
+                return Err(GraphError::ConversionFailed {
+                    format: "cann".into(),
+                    reason: "cann_op_data_with_name for the constant anchor failed".into(),
+                });
+            }
+            let anchor_dims = [1i64];
+            let shape = unsafe { ddk_cann_shape_create(anchor_dims.as_ptr(), 1) };
+            let tensor_desc = unsafe {
+                ddk_cann_tensor_desc_create(
+                    shape,
+                    ddk_CannFormat::CANN_FORMAT_NCHW,
+                    ddk_CannDataType::CANN_DT_FLOAT,
+                )
+            };
+            let x_name = CString::new("x").unwrap();
+            let status = unsafe {
+                ddk_cann_operator_update_input_desc(anchor, x_name.as_ptr(), tensor_desc)
+            };
+            unsafe {
+                ddk_cann_tensor_desc_destroy(tensor_desc);
+                ddk_cann_shape_destroy(shape);
+            }
+            if status != 0 {
+                return Err(GraphError::ConversionFailed {
+                    format: "cann".into(),
+                    reason: format!("cann_const_anchor input desc failed: {status}"),
+                });
+            }
+            // Appended after the user inputs: the model's input order follows
+            // SetInputs, and dispatch appends this slot last.
+            guard.data_ops.push(anchor);
+
+            let zero = make_const(
+                "rustnn_const_anchor_zero",
+                bytemuck::cast_slice(&[0.0f32]),
+                &[1],
+                ddk_CannDataType::CANN_DT_FLOAT,
+                0,
+            );
+            guard.extra_ops.push(zero);
+            let anchor_zero = create_op("Mul", "rustnn_const_anchor_mul", &mut guard.extra_ops)?;
+            connect_input(anchor_zero, "x1", anchor)?;
+            connect_input(anchor_zero, "x2", zero)?;
+
+            let dependent = graph.data_dependence();
+            for &out_id in &graph.output_operands {
+                if dependent[out_id as usize] {
+                    continue;
+                }
+                let handle = handles[out_id as usize];
+                let data_type = graph.operands[out_id as usize].descriptor.data_type;
+                let tag = format!("const_anchor_{out_id}");
+                let zero = match data_type {
+                    DataType::Float32 => anchor_zero,
+                    // The DDK's Sub runs on f16 and int32; every other integer
+                    // type has no arithmetic kernel for the anchor chain.
+                    other @ (DataType::Float16 | DataType::Int32) => emit_cast_chain(
+                        anchor_zero,
+                        DataType::Float32,
+                        other,
+                        &tag,
+                        &mut guard.extra_ops,
+                    )?,
+                    _ => continue,
+                };
+                let sub = create_op("Sub", &format!("{tag}_out"), &mut guard.extra_ops)?;
+                connect_input(sub, "x1", handle)?;
+                connect_input(sub, "x2", zero)?;
+                handles[out_id as usize] = sub;
+            }
         }
 
         // ── 4. Create NetOutput ─────────────────────────────────────────
