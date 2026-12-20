@@ -613,6 +613,7 @@ fn write_outputs_from_session<'s>(
 }
 
 pub(crate) struct OrtContext {
+    host_tensors: crate::host_buffer::HostTensorStore,
     env: Arc<Environment>,
     device_idx: usize,
     tensors: Vec<OrtTensor>,
@@ -649,6 +650,7 @@ impl OrtContext {
         Ok(Self {
             env,
             device_idx,
+            host_tensors: Default::default(),
             tensors: Vec::new(),
         })
     }
@@ -677,6 +679,7 @@ impl OrtContext {
         Ok(Self {
             env,
             device_idx: selected,
+            host_tensors: Default::default(),
             tensors: Vec::new(),
         })
     }
@@ -725,6 +728,12 @@ impl ListDevices for OrtContext {
 }
 
 impl<'context> MLBackendContext<'context> for OrtContext {
+    fn host_tensors(&self) -> &crate::host_buffer::HostTensorStore {
+        &self.host_tensors
+    }
+    fn host_tensors_mut(&mut self) -> &mut crate::host_buffer::HostTensorStore {
+        &mut self.host_tensors
+    }
     fn accelerated(&self) -> bool {
         let device = self.env.devices().nth(self.device_idx).unwrap();
         device.hardware_device().ty() != DeviceType::CPU

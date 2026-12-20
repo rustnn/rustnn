@@ -61,6 +61,12 @@ impl DisabledContext {
 }
 
 impl<'context> mlcontext::MLBackendContext<'context> for DisabledContext {
+    fn host_tensors(&self) -> &crate::host_buffer::HostTensorStore {
+        panic!("disabled backend")
+    }
+    fn host_tensors_mut(&mut self) -> &mut crate::host_buffer::HostTensorStore {
+        panic!("disabled backend")
+    }
     fn accelerated(&self) -> bool {
         panic!("RustNN is expected to never use a disabled backend")
     }

@@ -285,6 +285,7 @@ fn supports_in_memory_asset(graph: &GraphInfo) -> bool {
 
 #[derive(Debug)]
 pub(crate) struct CoremlContext {
+    host_tensors: crate::host_buffer::HostTensorStore,
     device_type: DeviceType,
     tensors: Vec<CoremlTensor>,
     options: CoremlOptions,
@@ -298,6 +299,7 @@ impl CoremlContext {
     ) -> crate::error::Result<Self> {
         Ok(Self {
             device_type,
+            host_tensors: Default::default(),
             tensors: Vec::new(),
             options: options.map(|o| o.coreml.clone()).unwrap_or_default(),
             statistics: CoremlTensorStatistics::default(),
@@ -372,6 +374,12 @@ impl CoremlContext {
 }
 
 impl<'context> MLBackendContext<'context> for CoremlContext {
+    fn host_tensors(&self) -> &crate::host_buffer::HostTensorStore {
+        &self.host_tensors
+    }
+    fn host_tensors_mut(&mut self) -> &mut crate::host_buffer::HostTensorStore {
+        &mut self.host_tensors
+    }
     fn backend_statistics(&self) -> Option<BackendStatistics> {
         Some(BackendStatistics::Coreml(self.statistics))
     }
