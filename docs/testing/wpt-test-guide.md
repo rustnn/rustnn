@@ -229,6 +229,12 @@ make test-wpt-cann
 3. runs the trials single-threaded with `WPT_BACKEND=cann`, and
 4. retrieves the JSON report to `reports/wpt-cann-conformance.json`.
 
+The manual `.github/workflows/cann-device-conformance.yml` workflow (also called from `wpt-conformance.yml`
+on manual dispatch) runs the same target on the self-hosted OpenHarmony runner. It skips without
+failing when no device is connected, uploads the report with device model, OS build and CANN DDK
+metadata, and uploads a `cann-device-last-run` status artifact that the nightly dashboard surfaces
+as the last valid CANN device run date and commit.
+
 ## Environment variables
 
 | Variable | Default | Description |

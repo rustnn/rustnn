@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   wpt-conformance:
@@ -125,4 +126,9 @@ jobs:
           name: ${{ matrix.backend.id }}-wpt-conformance-html-report
           path: reports/wpt-conformance.html
 
-
+  cann-device:
+    name: CANN (Device)
+    # Only run when manually dispatched so pushes/PRs never queue on the
+    # self-hosted runner when the device machine is offline.
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/cann-device-conformance.yml

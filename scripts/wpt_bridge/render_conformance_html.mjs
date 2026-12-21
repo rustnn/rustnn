@@ -63,6 +63,8 @@ export function renderConformanceHtmlReport(report) {
   const rustnnCommit = report.meta?.rustnn?.commit ?? null;
   const rustnnCommitUrl = report.meta?.rustnn?.commitUrl ?? null;
   const runner = report.meta?.runner ?? null;
+  const device = report.meta?.device ?? null;
+  const cann = report.meta?.cann ?? null;
   const runDateText = new Date(generatedAt).toUTCString();
   const rustnnLine = rustnnCommit
     ? (rustnnCommitUrl
@@ -71,6 +73,20 @@ export function renderConformanceHtmlReport(report) {
     : '<p class="hero-meta">RustNN commit: unknown</p>';
   const runnerLine = runner
     ? `<p class="hero-meta">Runner: ${escapeHtml(runner)}</p>`
+    : '';
+  const deviceParts = [];
+  if (device?.model) deviceParts.push(`Device: ${device.model}`);
+  if (device?.osBuild) deviceParts.push(`OS build: ${device.osBuild}`);
+  if (device?.apiVersion) deviceParts.push(`API: ${device.apiVersion}`);
+  const deviceLine = deviceParts.length > 0
+    ? `<p class="hero-meta">${escapeHtml(deviceParts.join(' · '))}</p>`
+    : '';
+  const cannParts = [];
+  if (cann?.name) cannParts.push(cann.name);
+  if (cann?.version) cannParts.push(cann.version);
+  if (cann?.toolkit) cannParts.push(`(${cann.toolkit})`);
+  const cannLine = cannParts.length > 0
+    ? `<p class="hero-meta">CANN: ${escapeHtml(cannParts.join(' '))}</p>`
     : '';
 
   const sortedFiles = [...(report.files ?? [])].sort((a, b) => (
@@ -316,6 +332,9 @@ export function renderConformanceHtmlReport(report) {
           <p>Date: ${escapeHtml(runDateText)} | Duration ${escapeHtml(durationMs(report.meta?.startedAt, report.meta?.endedAt))}</p>
           ${rustnnLine}
           ${runnerLine}
+          ${deviceLine}
+          ${cannLine}
+          <!-- CANN_DEVICE_STATUS -->
         </div>
         <img class="hero-logo" src="${escapeHtml(rustnnLogoUrl)}" alt="RustNN logo">
       </section>
