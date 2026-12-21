@@ -43,7 +43,6 @@ coreml::l2Pool2d::l2Pool2d_float16_4D_tensor_options_dilations
 coreml::l2Pool2d::l2Pool2d_float32_4D_tensor_options_dilations
 coreml::maxPool2d::maxPool2d_float16_4D_tensor_options_dilations
 coreml::maxPool2d::maxPool2d_float32_4D_tensor_options_dilations
-coreml::maxPool2d::maxPool2d_float32_4D_tensor_options_outputShapeRounding_ceil_and_symmetric_padding
 coreml::mlNumber::cast_BigInt_to_int64
 coreml::mlNumber::cast_BigInt_to_int64_overflow
 coreml::mlNumber::cast_BigInt_to_int64_underflow
