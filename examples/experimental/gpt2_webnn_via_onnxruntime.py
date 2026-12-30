@@ -2,7 +2,7 @@
 """
 Generate text from a WebNN graph by converting it to ONNX with rustnn, then running ONNX Runtime.
 
-This demo uses the WebNN artifact as input (`.webnn` + `.weights/.manifest`) and performs
+This demo uses the WebNN artifact as input (`.webnn` + `.safetensors`) and performs
 token-by-token KV-cache generation for GPT-2 style cached decode graphs.
 """
 

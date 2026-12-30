@@ -20,11 +20,10 @@ them accept `--help`.
 Where the models come from:
 
 - Fast style transfer downloads its weights from the WebNN test-data repository on first run.
-- `smollm_mlcontext` clones https://huggingface.co/tarekziade/SmolLM-135M-webnn (the `.webnn`
-  export, its weights and `tokenizer.json`) when `--model` is omitted.
+- `smollm_mlcontext` requires a local `.webnn` export, sibling `.safetensors` and matching `tokenizer.json`.
 - ResNet-50 expects a `.webnn` export you produce yourself: take `resnet50_Opset16.onnx` from
   the ONNX model zoo and convert it with [onnx2webnn](https://github.com/rustnn/onnx2webnn),
-  which writes the `.webnn` file next to its `manifest.json` and `model.weights`.
+  which writes the `.webnn` file next to its `.safetensors` archive.
 
 Other files in `examples/`:
 
