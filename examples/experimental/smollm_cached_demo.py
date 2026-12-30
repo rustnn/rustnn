@@ -28,18 +28,6 @@ def main():
         help="Path to WebNN model file",
     )
     parser.add_argument(
-        "--manifest-path",
-        type=str,
-        default=str(Path.home() / "Dev" / "SmolLM-135-webnn" / "smollm-135.manifest.json"),
-        help="Path to manifest file",
-    )
-    parser.add_argument(
-        "--weights-path",
-        type=str,
-        default=str(Path.home() / "Dev" / "SmolLM-135-webnn" / "smollm-135.weights"),
-        help="Path to weights file",
-    )
-    parser.add_argument(
         "--prompt",
         type=str,
         default="Once upon a time",
@@ -107,14 +95,7 @@ def main():
     # Load WebNN model
     print(f"\nLoading WebNN model...")
     print(f"  Model: {args.model_path}")
-    print(f"  Manifest: {args.manifest_path}")
-    print(f"  Weights: {args.weights_path}")
-
-    graph = webnn.MLGraph.load(
-        args.model_path,
-        manifest_path=args.manifest_path,
-        weights_path=args.weights_path,
-    )
+    graph = webnn.MLGraph.load(args.model_path)
     print("Model loaded successfully!")
 
     # Create context

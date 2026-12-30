@@ -6,8 +6,7 @@ Loads a single WebNN graph from a local directory and runs a greedy decode loop
 to generate text. Expected files:
 
     smollm-135.webnn
-    smollm-135.weights
-    smollm-135.manifest.json
+    smollm-135.safetensors
 
 By default, the script points to:
     /Users/tarekziade/Dev/SmolLM-135-webnn
@@ -45,21 +44,6 @@ DEFAULT_MODEL_DIR = Path(
 # Fallbacks if config doesn’t provide what we need (should, but keep robust).
 FALLBACK_MAX_SEQ_LEN = 256
 FALLBACK_DECODER_SEQ_LEN = 1
-
-
-def _load_graph(
-    graph_path: Path, weights_path: Path, manifest_path: Path
-) -> webnn.MLGraph:
-    """Load a WebNN graph from disk."""
-    for path in (graph_path, weights_path, manifest_path):
-        if not path.exists():
-            raise FileNotFoundError(f"Missing required file: {path}")
-
-    return webnn.MLGraph.load(
-        str(graph_path),
-        manifest_path=str(manifest_path),
-        weights_path=str(weights_path),
-    )
 
 
 def _create_context(device: str) -> webnn.MLContext:
@@ -438,7 +422,7 @@ def parse_args() -> argparse.Namespace:
         "--model-dir",
         type=Path,
         default=DEFAULT_MODEL_DIR,
-        help="Directory containing smollm-135.{webnn,weights,manifest.json}",
+        help="Directory containing smollm-135.{webnn,safetensors}",
     )
     p.add_argument(
         "--device",
@@ -494,11 +478,7 @@ def main() -> int:
     else:
         ref_text = None
 
-    graph = _load_graph(
-        args.model_dir / "smollm-135.webnn",
-        args.model_dir / "smollm-135.weights",
-        args.model_dir / "smollm-135.manifest.json",
-    )
+    graph = webnn.MLGraph.load(str(args.model_dir / "smollm-135.webnn"))
     graph_inputs = graph.get_input_names()
     print(f"[INFO] Graph inputs: {graph_inputs}")
     if hasattr(graph, "get_output_names"):

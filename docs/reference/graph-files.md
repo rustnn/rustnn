@@ -40,9 +40,10 @@ setting skips type checks and logs a warning for every operation.
 
 ## Weights and compatibility
 
-External constants are resolved relative to the graph file. The shared resolver supports
-SafeTensors and manifest-backed raw weights; SafeTensors takes precedence. Its canonical
-external-weight documentation above specifies sidecar discovery, name matching, and validation.
+External constants are resolved relative to the graph file. RustNN looks for `<stem>.safetensors`
+and then `model.safetensors`. An invalid archive stops loading. Inline graphs need no sidecar.
+[Convert legacy weights](https://github.com/rustnn/webnn-graph/blob/main/docs/external-weights.md#legacy-migration)
+before loading a model that used a raw blob and JSON manifest.
 Resolved bytes are owned by `GraphInfo`, so sidecars are not reread on every dispatch.
 
 The exporter writes ordinary constants using their corresponding SafeTensors storage types.

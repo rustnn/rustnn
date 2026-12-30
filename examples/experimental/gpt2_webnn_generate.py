@@ -4,8 +4,7 @@ Token-by-token GPT-2 generation demo using converted WebNN artifacts.
 
 Expected model files (defaults point to /tmp):
   - gpt2_cached64.webnn
-  - gpt2_cached64.weights
-  - gpt2_cached64.manifest.json
+  - gpt2_cached64.safetensors
 
 The graph is compiled for:
   - sequence_length = 1
@@ -42,8 +41,6 @@ class Gpt2Config:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="GPT-2 WebNN token generation demo")
     p.add_argument("--model", type=Path, default=Path("/tmp/gpt2_cached64.webnn"))
-    p.add_argument("--weights", type=Path, default=Path("/tmp/gpt2_cached64.weights"))
-    p.add_argument("--manifest", type=Path, default=Path("/tmp/gpt2_cached64.manifest.json"))
     p.add_argument("--prompt", type=str, default="Once upon a time")
     p.add_argument("--max-new-tokens", type=int, default=20)
     p.add_argument("--device", type=str, default="cpu")
@@ -96,16 +93,14 @@ def run_generation(args: argparse.Namespace) -> None:
         ) from exc
 
     cfg = Gpt2Config()
-    require_files([args.model, args.weights, args.manifest])
+    require_files([args.model])
 
     tokenizer = AutoTokenizer.from_pretrained("distilgpt2")
     eos_token_id = tokenizer.eos_token_id
 
     ml = webnn.ML()
     context = ml.create_context(device_type=args.device)
-    graph = webnn.MLGraph.load(
-        str(args.model), manifest_path=str(args.manifest), weights_path=str(args.weights)
-    )
+    graph = webnn.MLGraph.load(str(args.model))
 
     prompt_ids = tokenizer.encode(args.prompt, add_special_tokens=False)
     if not prompt_ids:

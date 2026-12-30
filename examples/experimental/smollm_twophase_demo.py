@@ -107,8 +107,7 @@ def main():
         print(f"Using workaround prompt model (past_sequence_length=1)")
 
     gen_model_path = model_dir / "smollm-135-generate.webnn"
-    manifest_path = model_dir / "smollm-135.manifest.json"
-    weights_path = model_dir / "smollm-135.weights"
+    # Both graphs may share a sibling model.safetensors archive.
 
     # =====================================================
     # PHASE 1: PROMPT PROCESSING (BATCH)
@@ -118,11 +117,7 @@ def main():
     print("=" * 70)
 
     print(f"\nLoading prompt model: {prompt_model_path.name}")
-    prompt_graph = webnn.MLGraph.load(
-        str(prompt_model_path),
-        manifest_path=str(manifest_path),
-        weights_path=str(weights_path),
-    )
+    prompt_graph = webnn.MLGraph.load(str(prompt_model_path))
     print("Model loaded!")
 
     # Check what inputs the model expects and their shapes
@@ -259,11 +254,7 @@ def main():
     print("=" * 70)
 
     print(f"\nLoading generation model: {gen_model_path.name}")
-    gen_graph = webnn.MLGraph.load(
-        str(gen_model_path),
-        manifest_path=str(manifest_path),
-        weights_path=str(weights_path),
-    )
+    gen_graph = webnn.MLGraph.load(str(gen_model_path))
     print("Model loaded!")
 
     # Initialize attention mask for generation

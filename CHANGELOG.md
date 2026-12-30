@@ -7,7 +7,8 @@ This changelog consolidates the previous `RELEASE_NOTES_*.md` files into a singl
 ## [Unreleased]
 
 ### Breaking changes
-- Graph loaders, `rustnn-cli` and builder saves require `.webnn`. Convert legacy JSON graphs with the `webnn-graph` developer example `graph_json import` before loading. JSON weight manifests remain supported.
+- Graph loaders, `rustnn-cli` and builder saves require `.webnn`. Convert legacy JSON graphs with the `webnn-graph` developer example `graph_json import` before loading.
+- External weights require SafeTensors. Convert legacy raw weights and manifests before loading. The SmolLM example now requires local `--model` and `--tokenizer` paths.
 
 ### Added
 - CoreML: optional `coreml-export` feature with `CoremlOptions::compile_route` (`Auto`, `Native`, `RustExport`) and `ConvertedGraph::write_coreml_bundle`. `RustExport` writes the `.mlmodelc` bundle in pure Rust through the `mlmodelc-export` crate and loads it with `MLModel(contentsOf:)`, the route watchOS and other targets without `MLModel.compileModel` need; `Auto` keeps the native compiler wherever it exists. The CoreML source gates now cover every Apple target (`target_vendor = "apple"`), `rustnn-cli --convert coreml` gains `--coreml-compiled-output <dir.mlmodelc>` and `--run` gains `--coreml-compile-route` (#110). An exported bundle is loaded from disk, so `RustExport` returns the URL route's values; input-free programs of constant copies stay on the in-memory asset (a build error on watchOS). The WPT harness selects the route with `WPT_COREML_COMPILE_ROUTE`. With `compiled_bundle_cache`, exported bundles are cached under a `rust-export` key of their own.

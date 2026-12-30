@@ -70,16 +70,8 @@ pub fn sanitize_webnn_identifiers(text: &str) -> String {
 fn map_weight_resolve_error(err: WeightResolveError) -> GraphError {
     match err {
         WeightResolveError::ReadFile { path, source } => GraphError::io(path, source),
-        WeightResolveError::ManifestJson { path, source } => GraphError::ConversionFailed {
-            format: "manifest-weights".to_string(),
-            reason: format!("`{}`: {source}", path.display()),
-        },
         WeightResolveError::Safetensors(msg) => GraphError::ConversionFailed {
             format: "safetensors".to_string(),
-            reason: msg,
-        },
-        WeightResolveError::Manifest(msg) => GraphError::ConversionFailed {
-            format: "manifest-weights".to_string(),
             reason: msg,
         },
         WeightResolveError::Missing(msg) => GraphError::ConversionFailed {
@@ -92,7 +84,7 @@ fn map_weight_resolve_error(err: WeightResolveError) -> GraphError {
 /// Load a graph from a `.webnn` text file.
 ///
 /// External constants are resolved once through [`webnn_graph::resolve_external_weights`], which
-/// handles both ordinary and packed-4-bit SafeTensors tensors as well as manifest-backed weights.
+/// handles both ordinary and packed-4-bit SafeTensors tensors.
 /// The graph recorder validates operations and infers shapes. The returned graph owns the resolved
 /// weights; loading neither compiles a backend graph nor compares numerical outputs. Use
 /// [`crate::mlcontext::MLContext::rustnn_build_graph`] to compile it for execution.
@@ -139,7 +131,7 @@ pub fn load_graph_from_path_with_options(
         }
     })?;
 
-    webnn_graph::external_weights::resolve_external_weights(&mut graph_json, path_ref, None, None)
+    webnn_graph::external_weights::resolve_external_weights(&mut graph_json, path_ref, None)
         .map_err(map_weight_resolve_error)?;
 
     let graph = webnn_json::from_graph_json_owned_with_options(graph_json, options)?;
@@ -297,168 +289,35 @@ mod tests {
     }
 
     #[test]
-    fn test_load_with_manifest_and_weights() {
-        let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.webnn");
-        let manifest_path = temp_dir.path().join("model.manifest.json");
-        let weights_path = temp_dir.path().join("model.weights");
-
-        // Create a minimal graph JSON with weight reference
-        let graph_content = r#"webnn_graph "test" v1 {
+    fn legacy_sidecars_do_not_resolve_external_weights() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("model.webnn");
+        fs::write(path.with_extension("weights"), [0; 8]).unwrap();
+        fs::write(
+            dir.path().join("manifest.json"),
+            r#"{"tensors":{"w":{"byteOffset":0,"byteLength":8}}}"#,
+        )
+        .unwrap();
+        let text = r#"webnn_graph "test" v1 {
             inputs { x: f32[2]; }
-            consts { weight: f32[2] @weights("weight"); }
-            nodes { y = add(x, weight); }
+            consts { w: f32[2] @weights("w"); }
+            nodes { y = add(x, w); }
             outputs { y; }
         }"#;
-
-        // Create manifest with tensor metadata
-        let manifest_content = r#"{
-            "format": "webnn-weights-manifest",
-            "version": 1,
-            "endianness": "little",
-            "tensors": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "byteOffset": 0,
-                    "byteLength": 8
-                }
-            }
-        }"#;
-
-        // Create weights file with 2 float32 values (8 bytes total)
-        let weights_data: Vec<u8> = vec![
-            0x00, 0x00, 0x80, 0x3f, // 1.0f
-            0x00, 0x00, 0x00, 0x40, // 2.0f
-        ];
-
-        fs::write(&graph_path, graph_content).unwrap();
-        fs::write(&manifest_path, manifest_content).unwrap();
-        fs::write(&weights_path, &weights_data).unwrap();
-
-        // Load the graph - weights should be inlined automatically
-        // The weight constant should have inline bytes instead of a reference
-        let graph = load_graph_from_path(&graph_path).expect("Failed to load graph");
-        assert!(!graph.constant_operand_ids_to_handles.is_empty());
-    }
-
-    #[test]
-    fn test_load_with_sanitized_weight_names() {
-        let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.webnn");
-        let manifest_path = temp_dir.path().join("manifest.json");
-        let weights_path = temp_dir.path().join("model.weights");
-
-        // Graph uses sanitized name (underscores)
-        let graph_content = r#"webnn_graph "test" v1 {
-            inputs { x: f32[2]; }
-            consts { model_weight_0: f32[2] @weights("model_weight_0"); }
-            nodes { y = add(x, model_weight_0); }
-            outputs { y; }
-        }"#;
-
-        // Manifest uses original dotted name
-        let manifest_content = r#"{
-            "format": "webnn-weights-manifest",
-            "version": 1,
-            "tensors": {
-                "model.weight.0": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "byteOffset": 0,
-                    "byteLength": 8
-                }
-            }
-        }"#;
-
-        let weights_data: Vec<u8> = vec![0u8; 8];
-
-        fs::write(&graph_path, graph_content).unwrap();
-        fs::write(&manifest_path, manifest_content).unwrap();
-        fs::write(&weights_path, &weights_data).unwrap();
-
-        // Should successfully match sanitized name to dotted manifest name
-        load_graph_from_path(&graph_path).expect("Failed to load graph");
-    }
-
-    #[test]
-    fn test_load_without_manifest_falls_back() {
-        let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.webnn");
-
-        // No external weight refs; no sidecar files required
-        let graph_content = r#"webnn_graph "test" v1 {
-            inputs { x: f32[2]; }
-            nodes { y = identity(x); }
-            outputs { y; }
-        }"#;
-
-        fs::write(&graph_path, graph_content).unwrap();
-
-        // Should succeed even without manifest/weights
-        let result = load_graph_from_path(&graph_path);
-        result.unwrap();
-    }
-
-    #[test]
-    fn test_load_with_invalid_manifest_falls_back() {
-        let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.webnn");
-        let manifest_path = temp_dir.path().join("manifest.json");
-        let weights_path = temp_dir.path().join("model.weights");
-
-        let graph_content = r#"webnn_graph "empty" v1 { outputs {} }"#;
-
-        fs::write(&graph_path, graph_content).unwrap();
-        fs::write(&manifest_path, "{ invalid json }").unwrap();
-        fs::write(&weights_path, [0u8; 8]).unwrap();
-
-        // Should succeed by falling back to non-inlined weights
-        let result = load_graph_from_path(&graph_path);
-        result.unwrap();
-    }
-
-    #[test]
-    fn test_load_with_weights_out_of_bounds() {
-        let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.webnn");
-        let manifest_path = temp_dir.path().join("manifest.json");
-        let weights_path = temp_dir.path().join("model.weights");
-
-        let graph_content = r#"webnn_graph "test" v1 {
-            inputs { x: f32[2]; }
-            consts { weight: f32[2] @weights("weight"); }
-            nodes { y = identity(x); }
-            outputs { y; }
-        }"#;
-
-        // Manifest specifies byte range beyond weights file size
-        let manifest_content = r#"{
-            "format": "webnn-weights-manifest",
-            "version": 1,
-            "tensors": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "byteOffset": 0,
-                    "byteLength": 100
-                }
-            }
-        }"#;
-
-        let weights_data: Vec<u8> = vec![0u8; 8]; // Only 8 bytes
-
-        fs::write(&graph_path, graph_content).unwrap();
-        fs::write(&manifest_path, manifest_content).unwrap();
-        fs::write(&weights_path, &weights_data).unwrap();
-
-        // Should succeed but skip the out-of-bounds weight inlining
-        let result = load_graph_from_path(&graph_path);
+        fs::write(&path, text).unwrap();
         assert!(
-            matches!(result, Err(GraphError::ConversionFailed { ref format, .. }) if format == "manifest-weights"),
-            "expected manifest-weights error, got {:?}",
-            result
+            matches!(load_graph_from_path(&path), Err(GraphError::ConversionFailed {format, ..}) if format == "weights")
         );
+        fs::write(path.with_extension("safetensors"), b"bad").unwrap();
+        assert!(
+            matches!(load_graph_from_path(&path), Err(GraphError::ConversionFailed {format, ..}) if format == "safetensors")
+        );
+        fs::write(
+            &path,
+            text.replace(r#"@weights("w")"#, "@bytes([0,0,0,0,0,0,0,0])"),
+        )
+        .unwrap();
+        load_graph_from_path(&path).unwrap();
     }
 
     #[test]
@@ -547,71 +406,5 @@ mod tests {
         );
 
         load_graph_from_path(&graph_path).expect("safetensors should win");
-    }
-
-    #[test]
-    fn test_load_with_invalid_manifest_errors_when_weights_required() {
-        let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.webnn");
-        let manifest_path = temp_dir.path().join("manifest.json");
-        let weights_path = temp_dir.path().join("model.weights");
-
-        let graph_content = r#"webnn_graph "test" v1 {
-            inputs { x: f32[2]; }
-            consts { weight: f32[2] @weights("weight"); }
-            nodes { y = identity(x); }
-            outputs { y; }
-        }"#;
-
-        fs::write(&graph_path, graph_content).unwrap();
-        fs::write(&manifest_path, "{ invalid json }").unwrap();
-        fs::write(&weights_path, [0u8; 8]).unwrap();
-
-        let result = load_graph_from_path(&graph_path);
-        assert!(
-            matches!(result, Err(GraphError::ConversionFailed { ref format, .. }) if format == "manifest-weights"),
-            "expected manifest parse error, got {:?}",
-            result
-        );
-    }
-
-    #[test]
-    fn test_load_with_namespace_separator_in_manifest() {
-        let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.webnn");
-        let manifest_path = temp_dir.path().join("manifest.json");
-        let weights_path = temp_dir.path().join("model.weights");
-
-        // Graph uses sanitized namespace separator
-        let graph_content = r#"webnn_graph "test" v1 {
-            inputs { x: f32[2]; }
-            consts { onnx__weight: f32[2] @weights("onnx__weight"); }
-            nodes { y = identity(x); }
-            outputs { y; }
-        }"#;
-
-        // Manifest uses original namespace separator
-        let manifest_content = r#"{
-            "format": "webnn-weights-manifest",
-            "version": 1,
-            "tensors": {
-                "onnx::weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "byteOffset": 0,
-                    "byteLength": 8
-                }
-            }
-        }"#;
-
-        let weights_data: Vec<u8> = vec![0u8; 8];
-
-        fs::write(&graph_path, graph_content).unwrap();
-        fs::write(&manifest_path, manifest_content).unwrap();
-        fs::write(&weights_path, &weights_data).unwrap();
-
-        // Should match namespace separator (:: -> __)
-        let result = load_graph_from_path(&graph_path);
-        result.unwrap();
     }
 }
