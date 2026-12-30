@@ -18,7 +18,7 @@
 
 //! Conversion between [`GraphInfo`] and the `webnn-graph` JSON AST (`GraphJson`).
 //!
-//! [`from_graph_json`] imports a parsed `.webnn` or JSON graph, inlining constants and
+//! [`from_graph_json`] imports an in-memory graph AST, inlining constants and
 //! inferring missing shapes; [`to_graph_json`] exports a graph for serialization. Both keep
 //! the `quantized` marker of the interchange format.
 

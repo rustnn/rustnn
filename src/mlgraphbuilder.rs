@@ -2133,7 +2133,7 @@ impl<'context, 'builder> MLGraphBuilder<'context, 'builder> {
     }
 
     /// Save the in-progress graph (with `outputs` marked) as a rustnn `.webnn` text file plus a
-    /// sibling `.safetensors` weights file.
+    /// sibling `.safetensors` weights file. The graph path must end in `.webnn`.
     ///
     /// This is a **rustnn-specific** extension (not part of the W3C WebNN API). Constants are
     /// written to `<stem>.safetensors` next to `path` and referenced from the `.webnn` file via
@@ -2271,7 +2271,7 @@ impl<'context, 'builder> MLGraphBuilder<'context, 'builder> {
         // Verbose info for small graphs
         if graph.operands.len() < 20 {
             trace!("Building graph:\n{graph:#?}");
-            trace!("Graph webnn JSON:\n{}", {
+            trace!("WebNN graph:\n{}", {
                 if let Ok(graph_json) = to_graph_json(&graph, false) {
                     webnn_graph::serialize::serialize_graph_to_wg_text(
                         &graph_json,
@@ -3789,6 +3789,29 @@ mod test {
         let mut outputs = MLNamedOperands::new();
         outputs.insert("out", dq);
         builder.build(&outputs).unwrap();
+    }
+
+    #[test]
+    fn rustnn_save_webnn_rejects_non_webnn_paths_before_writing() {
+        let mut builder = MLGraphBuilder::new_uncompiled();
+        let desc =
+            MLOperandDescriptor::new(crate::operator_enums::MLOperandDataType::Float32, vec![1]);
+        let x = builder.input("x", &desc).unwrap();
+        let y = builder.relu(x).unwrap();
+        let outputs = MLNamedOperands::from([("y", y)]);
+        let dir = tempfile::TempDir::new().unwrap();
+        for name in ["graph.json", "other.txt", "missing", "upper.WEBNN"] {
+            let path = dir.path().join(name);
+            let weights = path.with_extension("safetensors");
+            let err = builder.rustnn_save_webnn(&outputs, &path).unwrap_err();
+            assert!(err.to_string().contains(".webnn"));
+            assert!(!path.exists() && !weights.exists());
+            std::fs::write(&path, "graph").unwrap();
+            std::fs::write(&weights, "weights").unwrap();
+            assert!(builder.rustnn_save_webnn(&outputs, &path).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), b"graph");
+            assert_eq!(std::fs::read(&weights).unwrap(), b"weights");
+        }
     }
 
     #[test]

@@ -15,8 +15,7 @@
 //!   [`mlgraphbuilder::MLGraphBuilder::rustnn_save_webnn`]).
 //! * **Graph model.** [`graph::GraphInfo`] holds operands and strongly typed
 //!   [`operators::Operation`] variants. It is backend-agnostic and round-trips through the
-//!   `.webnn` text and JSON formats of the `webnn-graph` crate via [`loader`] and
-//!   [`webnn_json`].
+//!   `.webnn` format via [`loader`] and [`webnn_json`].
 //! * **Legacy pipeline.** [`load_graph_from_path`], [`ConverterRegistry`] and the
 //!   functions in [`executors`] run a stored graph without an
 //!   `MLContext`. Executors reload the converted model on every call and have no device

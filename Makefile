@@ -1,6 +1,5 @@
 CARGO := cargo
 DOT ?= dot
-GRAPH_FILE ?= examples/sample_graph.json
 DOT_PATH ?= target/graph.dot
 PNG_PATH ?= target/graph.png
 ONNX_PATH ?= target/graph.onnx

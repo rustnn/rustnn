@@ -13,7 +13,7 @@ use rustnn::{ConvertedGraph, ConverterRegistry, DataType, GraphInfo};
 #[derive(Debug, Parser)]
 #[command(version, about = "Inspect, convert and execute WebNN graphs")]
 struct Cli {
-    /// WebNN graph file (.webnn or .json).
+    /// WebNN graph file (.webnn).
     #[arg(required_unless_present = "list")]
     graph: Option<PathBuf>,
     /// List compiled converters and probe runtime availability.

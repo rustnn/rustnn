@@ -25,7 +25,7 @@ rustnn is a development release (`0.6.0`). APIs change without notice.
 - **Backends selected at context creation.** ONNX Runtime, NVIDIA TensorRT-RTX, Apple CoreML,
   LiteRT and Huawei CANN, chosen from the WebNN `accelerated` and power-preference hints or
   forced with a backend hint.
-- **Graph interchange.** Loads `.webnn` text and JSON graphs from
+- **Graph interchange.** Loads `.webnn` graphs from
   [webnn-graph](https://github.com/rustnn/webnn-graph) and
   [onnx2webnn](https://github.com/rustnn/onnx2webnn), saves graphs with `.safetensors` weights,
   exports ONNX and CoreML models and, with their features, TensorRT engines, TFLite and CANN

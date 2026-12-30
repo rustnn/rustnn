@@ -87,6 +87,8 @@ pub(crate) fn write_webnn_and_safetensors(
     output_names: &OutputNameOverrides,
     webnn_path: &Path,
 ) -> Result<()> {
+    crate::loader::check_graph_path(webnn_path).map_err(save_err)?;
+
     // `to_graph_json_with_consts` returns `webnn_graph::ast::GraphJson`, which is the typed AST
     // (not a JSON file on disk). The name is historical; see
     // https://github.com/rustnn/webnn-graph/issues/17

@@ -1,10 +1,10 @@
 # Graph files and weights
 
-RustNN imports `.webnn` text and the equivalent `webnn-graph-json` representation.
-These are project interchange formats, not serialization formats defined by W3C WebNN.
+RustNN requires the `.webnn` extension for loading and saving graphs.
+This text format is specific to the project.
 The format contracts are maintained by `webnn-graph`:
 
-- [Graph syntax and JSON representation](https://github.com/rustnn/webnn-graph/blob/main/docs/webnn-format.md)
+- [Graph syntax](https://github.com/rustnn/webnn-graph/blob/main/docs/webnn-format.md)
 - [External weights and packed 4-bit storage](https://github.com/rustnn/webnn-graph/blob/main/docs/external-weights.md)
 
 This guide is included in the loader's Rustdoc as well as the website. The API contracts live
@@ -22,9 +22,8 @@ let graph_info = rustnn::load_graph_from_path("model.webnn")?;
 let mut graph = context.rustnn_build_graph(graph_info)?;
 ```
 
-The loader selects the parser from the extension: `.webnn` text is parsed into `GraphJson`,
-while `.json` is deserialized directly into that same representation. Both then use the shared
-external-weight resolver and RustNN graph recorder, including shape inference and validation.
+The loader parses the text into an in-memory AST, resolves external weights and records
+the operations with RustNN’s shape inference and validation.
 Loading returns a backend-independent `GraphInfo`; it does not compile, execute, or numerically
 validate a model. Compile it with
 [MLContext::rustnn_build_graph](https://rustnn.github.io/rustnn/api/rustnn/mlcontext/struct.MLContext.html#method.rustnn_build_graph),
@@ -34,8 +33,7 @@ execution tests.
 Loading enforces the generated specification data type rules by default. To use
 backend extensions such as packed 4-bit quantization, set
 `with_rustnn_allow_int4_uint4(true)` on `MLContextOptions` and pass
-those options to `loader::load_graph_from_path_with_options`. The equivalent owned
-JSON entry point is `webnn_json::from_graph_json_owned_with_options`. This enables
+those options to `loader::load_graph_from_path_with_options`. This enables
 int4/uint4 wherever int8/uint8 are allowed, retaining other type rules, `SameAs`
 equality, shape validation, and operand-reference checks. The separate full bypass
 setting skips type checks and logs a warning for every operation.
