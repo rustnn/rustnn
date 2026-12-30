@@ -1,6 +1,6 @@
 # Graph files and weights
 
-RustNN requires the `.webnn` extension for loading and saving graphs.
+RustNN requires the `.webnn` extension when loading or saving graph files.
 This text format is specific to the project, not a serialization format defined by W3C WebNN.
 The format contracts are maintained by `webnn-graph`:
 
@@ -42,9 +42,26 @@ int4/uint4 wherever int8/uint8 are allowed, retaining other type rules, `SameAs`
 equality, shape validation, and operand-reference checks. The separate full bypass
 setting skips type checks and logs a warning for every operation.
 
+## Load from memory
+
+Use [load_graph_from_text](https://rustnn.github.io/rustnn/api/rustnn/loader/fn.load_graph_from_text.html)
+for downloaded, cached or embedded `.webnn` source. Pass `None` for inline constants or supply the complete
+SafeTensors archive as a byte slice for `@weights` references.
+
+```rust,ignore
+use rustnn::loader::load_graph_from_text;
+
+let inline = load_graph_from_text(inline_text, None)?;
+let model = load_graph_from_text(model_text, Some(&archive_bytes))?;
+```
+
+The loader never searches disk. A missing archive is an error when the graph references external tensors.
+Inline graphs ignore any supplied archive. The returned `GraphInfo` owns its constants, so both source
+buffers can be released before compilation.
+
 ## Weights and compatibility
 
-External constants are resolved relative to the graph file. RustNN looks for `<stem>.safetensors`
+When loading from a path, RustNN looks for `<stem>.safetensors`
 and then `model.safetensors`. An invalid archive stops loading. Inline graphs need no sidecar.
 [Convert legacy weights](https://github.com/rustnn/webnn-graph/blob/main/docs/external-weights.md#legacy-migration)
 before loading a model that used a raw blob and JSON manifest.

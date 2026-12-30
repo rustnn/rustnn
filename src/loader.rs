@@ -7,10 +7,12 @@ use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
+use webnn_graph::ast::ConstInit;
 use webnn_graph::external_weights::WeightResolveError;
 
 use crate::error::GraphError;
 use crate::graph::GraphInfo;
+use crate::mlcontextoptions::{MLContextOptions, MLPowerPreference};
 use crate::webnn_ast;
 
 /// Sanitize WebNN text format identifiers by replacing dots and colons with underscores.
@@ -81,6 +83,15 @@ fn map_weight_resolve_error(err: WeightResolveError) -> GraphError {
     }
 }
 
+enum WeightSource<'a> {
+    Disk(&'a Path),
+    Memory(Option<&'a [u8]>),
+}
+
+fn default_load_options() -> MLContextOptions {
+    MLContextOptions::new(MLPowerPreference::Default, false)
+}
+
 /// Load a graph from a `.webnn` text file.
 ///
 /// External constants are resolved once through [`webnn_graph::resolve_external_weights`], which
@@ -99,13 +110,23 @@ fn map_weight_resolve_error(err: WeightResolveError) -> GraphError {
     )
 )]
 pub fn load_graph_from_path(path: impl AsRef<Path>) -> Result<GraphInfo, GraphError> {
-    load_graph_from_path_with_options(
-        path,
-        &crate::mlcontextoptions::MLContextOptions::new(
-            crate::mlcontextoptions::MLPowerPreference::Default,
-            false,
-        ),
-    )
+    load_graph_from_path_with_options(path, &default_load_options())
+}
+
+/// Load `.webnn` source text without accessing the filesystem.
+///
+/// Pass the complete SafeTensors archive for graphs with `@weights` references.
+/// Inline graphs ignore `weights`. The returned graph owns its constant data and
+/// uses the same validation and shape inference as [`load_graph_from_path`].
+#[tracing::instrument(
+    name = "load_graph",
+    skip_all,
+    err,
+    level = "info",
+    fields(format = "webnn")
+)]
+pub fn load_graph_from_text(text: &str, weights: Option<&[u8]>) -> Result<GraphInfo, GraphError> {
+    load_graph(text, WeightSource::Memory(weights), &default_load_options())
 }
 
 /// Load a graph with the context's allowed data type check policy.
@@ -115,7 +136,7 @@ pub fn load_graph_from_path(path: impl AsRef<Path>) -> Result<GraphInfo, GraphEr
 /// operand types are outside the current specification tables.
 pub fn load_graph_from_path_with_options(
     path: impl AsRef<Path>,
-    options: &crate::mlcontextoptions::MLContextOptions,
+    options: &MLContextOptions,
 ) -> Result<GraphInfo, GraphError> {
     let path_ref = path.as_ref();
     check_graph_path(path_ref).map_err(|reason| GraphError::ConversionFailed {
@@ -123,7 +144,15 @@ pub fn load_graph_from_path_with_options(
         reason,
     })?;
     let contents = fs::read_to_string(path_ref).map_err(|err| GraphError::io(path_ref, err))?;
-    let sanitized = sanitize_webnn_identifiers(&contents);
+    load_graph(&contents, WeightSource::Disk(path_ref), options)
+}
+
+fn load_graph(
+    text: &str,
+    source: WeightSource<'_>,
+    options: &MLContextOptions,
+) -> Result<GraphInfo, GraphError> {
+    let sanitized = sanitize_webnn_identifiers(text);
     let mut ast = webnn_graph::parser::parse_wg_text(&sanitized).map_err(|e| {
         GraphError::ConversionFailed {
             format: "webnn-text".to_string(),
@@ -131,8 +160,27 @@ pub fn load_graph_from_path_with_options(
         }
     })?;
 
-    webnn_graph::external_weights::resolve_external_weights(&mut ast, path_ref, None)
-        .map_err(map_weight_resolve_error)?;
+    match source {
+        WeightSource::Disk(path) => webnn_graph::resolve_external_weights(&mut ast, path, None),
+        WeightSource::Memory(Some(bytes)) => {
+            webnn_graph::resolve_external_weights_from_bytes(&mut ast, bytes)
+        }
+        WeightSource::Memory(None) => {
+            if ast
+                .consts
+                .values()
+                .any(|c| matches!(c.init, ConstInit::Weights { .. }))
+            {
+                Err(WeightResolveError::Missing(
+                    "graph contains @weights references but no SafeTensors archive was supplied"
+                        .into(),
+                ))
+            } else {
+                Ok(())
+            }
+        }
+    }
+    .map_err(map_weight_resolve_error)?;
 
     let graph = webnn_ast::from_webnn_ast_owned_with_options(ast, options)?;
     tracing::info!(
@@ -234,10 +282,7 @@ mod tests {
     #[test]
     fn load_only_webnn_graph_files() {
         let dir = TempDir::new().unwrap();
-        let options = crate::mlcontextoptions::MLContextOptions::new(
-            crate::mlcontextoptions::MLPowerPreference::Default,
-            false,
-        );
+        let options = default_load_options();
         let graph = include_str!("../examples/sample_graph.webnn");
         let json =
             serde_json::to_string(&webnn_graph::parser::parse_wg_text(graph).unwrap()).unwrap();
@@ -261,8 +306,13 @@ mod tests {
         ));
         for content in [json.as_str(), "malformed"] {
             fs::write(&path, content).unwrap();
-            assert!(matches!(load_graph_from_path(&path),
-                Err(GraphError::ConversionFailed { format, .. }) if format == "webnn-text"));
+            for result in [
+                load_graph_from_path(&path),
+                load_graph_from_text(content, None),
+            ] {
+                assert!(matches!(result,
+                    Err(GraphError::ConversionFailed { format, .. }) if format == "webnn-text"));
+            }
         }
         fs::write(&path, graph).unwrap();
         let loaded = load_graph_from_path(&path).unwrap();
@@ -339,25 +389,79 @@ mod tests {
         );
     }
 
+    const EXTERNAL: &str = r#"webnn_graph "test" v2 @quantized {
+        inputs { x: f32[2]; }
+        consts { layer.weight: f32[2] @weights("layer.weight"); }
+        nodes { y = add(x, layer.weight); }
+        outputs { y; }
+    }"#;
+
     #[test]
-    fn test_load_with_safetensors() {
-        let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.webnn");
-        let st_path = temp_dir.path().join("model.safetensors");
+    fn text_and_path_loaders_produce_the_same_owned_graph() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("model.webnn");
+        let archive = path.with_extension("safetensors");
+        let data = [1.0_f32.to_le_bytes(), 2.0_f32.to_le_bytes()].concat();
+        write_safetensors_f32(&archive, "layer.weight", vec![2], &data);
 
-        let graph_content = r#"webnn_graph "test" v1 {
-            inputs { x: f32[2]; }
-            consts { weight: f32[2] @weights("weight"); }
-            nodes { y = add(x, weight); }
-            outputs { y; }
-        }"#;
+        let inline = EXTERNAL.replace(
+            r#"@weights("layer.weight")"#,
+            "@bytes([0,0,128,63,0,0,0,64])",
+        );
+        let mixed = EXTERNAL
+            .replace("consts {", "consts { bias: f32[] @scalar(0.5);")
+            .replace(
+                "y = add(x, layer.weight);",
+                "sum = add(x, layer.weight); y = add(sum, bias);",
+            );
+        for (text, external) in [(inline, false), (EXTERNAL.to_owned(), true), (mixed, true)] {
+            fs::write(&path, &text).unwrap();
+            let disk = load_graph_from_path(&path).unwrap();
+            let bytes = external.then(|| fs::read(&archive).unwrap());
+            let memory = load_graph_from_text(&text, bytes.as_deref()).unwrap();
+            drop(bytes);
+            drop(text);
+            assert!(memory.quantized);
+            let constants = &memory.constant_operand_ids_to_handles;
+            assert!(constants.values().any(|c| c.data == data));
+            assert_eq!(
+                serde_json::to_value(memory).unwrap(),
+                serde_json::to_value(disk).unwrap()
+            );
+        }
+    }
 
-        let tensor_bytes: Vec<u8> = vec![0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40];
-        fs::write(&graph_path, graph_content).unwrap();
-        write_safetensors_f32(&st_path, "weight", vec![2], &tensor_bytes);
+    #[test]
+    fn text_loader_uses_only_the_supplied_archive() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("model.webnn");
+        let archive = path.with_extension("safetensors");
+        fs::write(&path, EXTERNAL).unwrap();
+        write_safetensors_f32(&archive, "layer.weight", vec![2], &[0; 8]);
+        load_graph_from_path(&path).unwrap();
+        assert!(matches!(load_graph_from_text(EXTERNAL, None),
+            Err(GraphError::ConversionFailed { format, .. }) if format == "weights"));
 
-        let graph = load_graph_from_path(&graph_path).expect("load");
-        assert!(!graph.constant_operand_ids_to_handles.is_empty());
+        let bytes = fs::read(archive).unwrap();
+        let missing = EXTERNAL.replace(r#"@weights("layer.weight")"#, r#"@weights("missing")"#);
+        let wrong_shape = EXTERNAL.replace("layer.weight: f32[2]", "layer.weight: f32[3]");
+        for (source, supplied) in [
+            (EXTERNAL, b"broken".as_slice()),
+            (&missing, bytes.as_slice()),
+            (&wrong_shape, bytes.as_slice()),
+        ] {
+            assert!(matches!(load_graph_from_text(source, Some(supplied)),
+                Err(GraphError::ConversionFailed { format, .. }) if format == "safetensors"));
+        }
+    }
+
+    #[test]
+    fn text_loader_ignores_unused_archive_and_checks_operand_references() {
+        let inline = include_str!("../examples/sample_graph.webnn");
+        load_graph_from_text(inline, Some(b"ignored")).unwrap();
+        let invalid = inline.replace("add(lhs, rhs)", "add(lhs, missing)");
+        assert!(matches!(load_graph_from_text(&invalid, None),
+            Err(GraphError::ConversionFailed { format, .. }) if format == "webnn-ast"));
     }
 
     #[test]
