@@ -1083,20 +1083,20 @@ impl OnnxConverter {
         GraphError::InvalidConversionOperand { operand }
     }
 
-    /// Pretty-print the webnn-graph-json style [`webnn_graph::ast::Node`] for `op_index` at error level (ONNX conversion diagnostics).
-    fn log_failed_operation_webnn_json(graph: &GraphInfo, op_index: usize) {
-        use crate::webnn_json::graph_operation_to_webnn_node;
+    /// Log the failing WebNN AST node as JSON.
+    fn log_failed_operation_webnn_ast(graph: &GraphInfo, op_index: usize) {
+        use crate::webnn_ast::graph_operation_to_webnn_node;
         match graph_operation_to_webnn_node(graph, op_index) {
             Ok(node) => match serde_json::to_string_pretty(&node) {
                 Ok(s) => error!(
-                    "[rustnn onnx converter] failing operation index {op_index} (WebNN graph JSON node):\n{s}"
+                    "[rustnn onnx converter] failing operation index {op_index} (WebNN AST node):\n{s}"
                 ),
                 Err(e) => error!(
                     "[rustnn onnx converter] operation index {op_index}: failed to pretty-print JSON node: {e}"
                 ),
             },
             Err(e) => error!(
-                "[rustnn onnx converter] operation index {op_index}: could not build WebNN JSON node for diagnostics: {e}"
+                "[rustnn onnx converter] operation index {op_index}: could not build WebNN AST node for diagnostics: {e}"
             ),
         }
     }
@@ -6230,7 +6230,7 @@ impl crate::converters::GraphConverter for OnnxConverter {
                 if output_ids.len() == 1 {
                     let out_id = output_ids[0];
                     let out_name = operand_name(graph, out_id);
-                    // Graph JSON often leaves output types as Float32 default; use LSTM weight type when output is float.
+                    // Imported graphs can default to Float32 outputs; use LSTM weight type when output is float.
                     let expected_dtype = graph
                         .operand(out_id)
                         .map(|o| Self::data_type_code(o.descriptor.data_type))
@@ -6291,7 +6291,7 @@ impl crate::converters::GraphConverter for OnnxConverter {
                         } else {
                             continue;
                         };
-                        // Graph JSON often leaves output types as Float32 default; use LSTM weight type when output is float.
+                        // Imported graphs can default to Float32 outputs; use LSTM weight type when output is float.
                         let expected_dtype = graph
                             .operand(out_id)
                             .map(|o| Self::data_type_code(o.descriptor.data_type))
@@ -8645,7 +8645,7 @@ impl crate::converters::GraphConverter for OnnxConverter {
                 let input_shape = input_operand.descriptor.static_or_max_shape();
                 let rank = input_shape.len();
                 if axis >= rank {
-                    Self::log_failed_operation_webnn_json(graph, idx);
+                    Self::log_failed_operation_webnn_ast(graph, idx);
                     return Err(GraphError::ConversionFailed {
                         format: "onnx".to_string(),
                         reason: format!("split axis {} out of bounds for rank {}", axis_attr, rank),
@@ -11069,8 +11069,8 @@ webnn_graph "t" v1 {{
   outputs {{ y; }}
 }}"#
             );
-            let json = webnn_graph::parser::parse_wg_text(&src).expect("parse");
-            let graph = crate::webnn_json::from_graph_json(&json).expect("import");
+            let ast = webnn_graph::parser::parse_wg_text(&src).expect("parse");
+            let graph = crate::webnn_ast::from_webnn_ast(&ast).expect("import");
             let converted = OnnxConverter.convert(&graph).expect("convert");
             let model = ModelProto::decode(converted.data.as_slice()).expect("decode");
             let proto = model.graph.expect("graph");

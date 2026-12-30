@@ -237,7 +237,7 @@ flatbuffers = { version = "25.12", optional = true }
 regex = "1.11"
 hiai-rs = { version = "0.1.0", optional = true }
 mlmodelc-export = { version = "0.2", default-features = false, optional = true }
-webnn-graph = { git = "https://github.com/rustnn/webnn-graph.git", branch = "fkrall/cleanup/safetensors-only", default-features = false }
+webnn-graph = { git = "https://github.com/rustnn/webnn-graph.git", branch = "fkrall/cleanup/webnn-ast", default-features = false }
 webnn-onnx-utils = { version = "0.1.1", optional = true }
 
 cudarc = { version = "0.19", features = ["cuda-13020"], optional = true }

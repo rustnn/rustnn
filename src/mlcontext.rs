@@ -954,7 +954,7 @@ impl<'context> MLContext<'context> {
 
 #[cfg(test)]
 mod test {
-    use crate::{mlcontext::*, mlgraphbuilder::MLGraphBuilder, webnn_json::from_graph_json};
+    use crate::{mlcontext::*, mlgraphbuilder::MLGraphBuilder, webnn_ast::from_webnn_ast};
 
     #[test]
     fn capacity_shrink_is_rejected_before_calling_any_backend() {
@@ -1076,8 +1076,8 @@ webnn_graph "sample_graph" v1 {
 
         crate::instrumentation::test_support::init_subscriber();
         let sanitized = crate::loader::sanitize_webnn_identifiers(contents);
-        let graph_json = webnn_graph::parser::parse_wg_text(&sanitized).unwrap();
-        let graph_info = from_graph_json(&graph_json).unwrap();
+        let ast = webnn_graph::parser::parse_wg_text(&sanitized).unwrap();
+        let graph_info = from_webnn_ast(&ast).unwrap();
 
         let context = MLContext::create(&MLContextOptions::new(MLPowerPreference::Default, true));
         if matches!(context, Err(crate::error::Error::NoBackendAvailable { .. })) {

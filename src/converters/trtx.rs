@@ -150,7 +150,7 @@ impl TrtxConverter {
     }
 
     /// `[1; rank]` for scalar weights in elementwise ops. Prefer TRT tensor rank when the operand
-    /// descriptor has no shape (webnn-graph-json subgraphs often omit intermediate shapes).
+    /// descriptor has no shape (imported subgraphs often omit intermediate shapes).
     fn trtx_broadcast_ones_for_elementwise_scalar<'a>(
         input: &trtx::Tensor<'a>,
         network: &trtx::NetworkDefinition<'a>,

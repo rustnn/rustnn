@@ -22,8 +22,8 @@ let graph_info = rustnn::load_graph_from_path("model.webnn")?;
 let mut graph = context.rustnn_build_graph(graph_info)?;
 ```
 
-The loader parses the text into an in-memory AST, resolves external weights and records
-the operations with RustNN’s shape inference and validation.
+The loader parses the text into `webnn_graph::ast::Graph`, resolves external weights and
+uses `rustnn::webnn_ast` to record operations with RustNN’s shape inference and validation.
 Loading returns a backend-independent `GraphInfo`; it does not compile, execute, or numerically
 validate a model. Compile it with
 [MLContext::rustnn_build_graph](https://rustnn.github.io/rustnn/api/rustnn/mlcontext/struct.MLContext.html#method.rustnn_build_graph),

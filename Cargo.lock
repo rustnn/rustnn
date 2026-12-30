@@ -5453,7 +5453,7 @@ dependencies = [
 [[package]]
 name = "webnn-graph"
 version = "0.4.0"
-source = "git+https://github.com/rustnn/webnn-graph.git?branch=fkrall%2Fcleanup%2Fsafetensors-only#6b65e1cb77ac837d360d4fbedc5e0e26f97c71ef"
+source = "git+https://github.com/rustnn/webnn-graph.git?branch=fkrall%2Fcleanup%2Fwebnn-ast#bccef92702a4424f447c3aa806c46a52fe10fcee"
 dependencies = [
  "anyhow",
  "half",

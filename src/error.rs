@@ -511,7 +511,8 @@ pub enum GraphError {
         #[source]
         source: std::io::Error,
     },
-    /// Graph JSON could not be parsed: `source`.
+    /// A JSON error from Serde, for example when decoding [`GraphInfo`](crate::graph::GraphInfo).
+    /// The `.webnn` loader reports syntax errors as [`GraphError::ConversionFailed`].
     #[error("graph JSON could not be parsed: {source}")]
     Parse {
         #[from]

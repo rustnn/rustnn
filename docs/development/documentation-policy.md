@@ -46,7 +46,7 @@ the same pull request. Documentation follows the code; there is no later cleanup
 | Operator support in a converter (`src/converters/*.rs`) | Run `make docs-backend-ops`, then refresh the WPT snapshots or expected-failure list of that backend (`make wpt-sync-<backend>`) |
 | A lowering rule or a backend constraint in a converter | The backend section of `docs/development/converters.md` |
 | An error variant or a new failure mode | The rustdoc of the variant and, when users will meet it, a row in `docs/user-guide/troubleshooting.md` |
-| The `.webnn` or weight file handling (`src/loader.rs`, `src/webnn_json.rs`, `src/webnn_save.rs`) | The source comments and shared `docs/reference/graph-files.md`; link to `webnn-graph` for format rules |
+| The `.webnn` or weight file handling (`src/loader.rs`, `src/webnn_ast.rs`, `src/webnn_save.rs`) | The source comments and shared `docs/reference/graph-files.md`; link to `webnn-graph` for format rules |
 | A new operation | The "Adding an operation" checklist in `docs/development/setup.md`, including the method and option-field Rustdoc |
 | The builder or context API (`src/mlgraphbuilder.rs`, `src/mlcontext.rs`) | The affected source comments and crate example; workflow examples only when they use the changed call |
 | Makefile targets, scripts or CI workflows | `docs/development/setup.md` and `.github/workflows/README.md` |
@@ -82,7 +82,7 @@ the same pull request. Documentation follows the code; there is no later cleanup
 | `GraphValidator`, `ContextProperties`, `ValidationArtifacts` | Removed. Read graph I/O through `GraphInfo::io_binding_maps()` or `MLGraph` descriptors; builder/import operation checks and dispatch binding checks remain. |
 | `ensure_trtx_loaded` | Removed; TensorRT-RTX is loaded on demand. `dynamically_load_tensorrt` exists for custom library paths. |
 | `MLGraphBuilder::conv2_with_options`, `MLTensor::destoy` | Renamed to `conv2d_with_options` (the old name is a deprecated alias) and `destroy` |
-| Operations `round`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `asinh`, `acosh`, `atanh` | Removed with the specification. JSON graphs with `round` are accepted as `roundEven`. |
+| Operations `round`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `asinh`, `acosh`, `atanh` | Removed with the specification. The AST importer accepts `round` as `roundEven`. |
 | "88 of 105 operations", "84% coverage", "1350 ONNX tests passing" | Stale figures. Current coverage: `docs/development/backend-operator-support.md` and the WPT dashboard |
 | `make python-dev`, `make python-test`, `make text-gen-demo`, `make mobilenet-demo`, `make minilm-demo-hub` | Targets no longer exist; `make help` lists the current ones |
 | `docs/development/contributing.md`, `docs/api-reference.md`, `docs/development.md`, `docs/webnn-spec-reference.md` | Do not exist; the current pages are the ones listed in `mkdocs.yml` |
