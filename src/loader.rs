@@ -249,7 +249,7 @@ mod tests {
         let graph = include_str!("../examples/sample_graph.webnn");
         let json =
             serde_json::to_string(&webnn_graph::parser::parse_wg_text(graph).unwrap()).unwrap();
-        for name in ["graph.json", "graph", "graph.txt", "graph.WEBNN"] {
+        for name in ["graph.json", "graph", "graph.txt", "uppercase.WEBNN"] {
             let path = dir.path().join(name);
             for content in [graph, &json] {
                 fs::write(&path, content).unwrap();
