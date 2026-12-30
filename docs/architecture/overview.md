@@ -51,7 +51,7 @@ loads, validates and converts stored graphs without a context.
 | `src/shape_inference.rs` | Output shape and data type rules per operation |
 | `src/graph.rs` | `GraphInfo`, `Operand`, `OperandDescriptor`, `Dimension`, `DataType` (alias of `MLOperandDataType`), 4-bit packing, hashing for caches |
 | `src/runtime_checks.rs` | Shape checks of tensor bindings at dispatch, including dynamic dimensions |
-| `src/loader.rs`, `src/webnn_json.rs`, `src/webnn_save.rs` | `.webnn` import through the `webnn-graph` crate, export, `.safetensors` weights |
+| `src/loader.rs`, `src/webnn_ast.rs`, `src/webnn_save.rs` | `.webnn` import through the `webnn-graph` crate, export, `.safetensors` weights |
 | `src/converters/` | `GraphConverter` trait, `ConverterRegistry`, one converter per format (`onnx.rs`, `coreml_mlprogram.rs`, `trtx.rs` with `trtx_gru.rs`, `trtx_lstm.rs` and `trtx_rnn.rs`, `litert.rs`, `cann.rs`, `webnn.rs` for the browser) and shared helpers (`pool2d_shared.rs`, `weight_file_builder.rs`) |
 | `src/backends/` | One module per backend implementing the backend traits; `caching.rs` for on-disk caches; `webnn/` with generated browser bindings; `mod.rs` with `DisabledContext` aliases for backends that are compiled out |
 | `cli/` | Separate CLI crate: registry-based conversion and `MLContext` execution |
@@ -81,9 +81,11 @@ supported yet.
 `GraphInfo` is the single backend-agnostic representation. Operands are addressed by index;
 operations are variants of `Operation` with named fields for their operand indices and an
 `Option<ML*Options>`. This replaced a string-typed `op_type` plus JSON attributes design:
-attribute names are checked at compile time and every converter matches on the enum. The same
-model round-trips through the `webnn-graph` crate's `.webnn` format, which is how
-onnx2webnn hands models to rustnn.
+attribute names are checked at compile time and every converter matches on the enum.
+
+`webnn-graph` parses `.webnn` text into `webnn_graph::ast::Graph`. After weight resolution,
+`webnn_ast` imports the AST through the same graph recorder as `MLGraphBuilder`. On export,
+it maps `GraphInfo` back to the AST for serialization.
 
 Dynamic dimensions (`Dimension::Dynamic { name, max_size }`) are part of the model but only
 accepted when the `dynamic-inputs` feature is enabled.

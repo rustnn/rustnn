@@ -37,8 +37,8 @@ use webnn_graph::serialize::{SerializeOptions, serialize_graph_to_wg_text};
 
 use crate::error::{Error, GraphBuilderError, Result};
 use crate::graph::{GraphInfo, OperandKind};
-use crate::webnn_json::{
-    ConstExport, OutputNameOverrides, operand_export_name, to_graph_json_with_consts,
+use crate::webnn_ast::{
+    ConstExport, OutputNameOverrides, operand_export_name, to_webnn_ast_with_consts,
 };
 
 fn save_err(msg: impl Into<String>) -> Error {
@@ -80,7 +80,7 @@ pub(crate) fn validate_save_output_names(
 /// uses it to render the graph's `outputs` section without mutating `graph_info`, so callers (e.g.
 /// the builder) can save while keeping the graph intact.
 ///
-/// Constant operand names mirror [`to_graph_json`] (`operand.name`, else `operand_<idx>`), which is
+/// Constant operand names mirror [`operand_export_name`] (`operand.name`, else `operand_<idx>`), which is
 /// also the tensor key used in the safetensors archive and the `@weights(...)` reference.
 pub(crate) fn write_webnn_and_safetensors(
     graph_info: &GraphInfo,
@@ -89,13 +89,8 @@ pub(crate) fn write_webnn_and_safetensors(
 ) -> Result<()> {
     crate::loader::check_graph_path(webnn_path).map_err(save_err)?;
 
-    // `to_graph_json_with_consts` returns `webnn_graph::ast::GraphJson`, which is the typed AST
-    // (not a JSON file on disk). The name is historical; see
-    // https://github.com/rustnn/webnn-graph/issues/17
-    // Build the AST with constants emitted as external `@weights(...)` references. This avoids
-    // copying the constant bytes into the AST; we serialize them straight from `graph_info` below.
-    // The outputs section is taken from `output_names` so we never mutate `graph_info`.
-    let webnn_ast = to_graph_json_with_consts(
+    // Keep references in the AST and write the original buffers directly to SafeTensors.
+    let webnn_ast = to_webnn_ast_with_consts(
         graph_info,
         graph_info.quantized,
         ConstExport::ExternalWeights,
@@ -103,7 +98,6 @@ pub(crate) fn write_webnn_and_safetensors(
     )
     .map_err(|e| Error::GraphSaveError { source: e.into() })?;
 
-    // Map constant operand name -> raw bytes, using the same naming scheme as `to_graph_json`.
     let mut const_bytes: HashMap<String, &[u8]> = HashMap::new();
     for (idx, operand) in graph_info.operands.iter().enumerate() {
         if operand.kind != OperandKind::Constant {

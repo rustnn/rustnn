@@ -16,11 +16,11 @@
  * limitations under the License.
  */
 
-//! Conversion between [`GraphInfo`] and the `webnn-graph` JSON AST (`GraphJson`).
+//! Conversion between RustNN’s [`GraphInfo`] and the `webnn-graph` AST ([`Graph`]).
 //!
-//! [`from_graph_json`] imports an in-memory graph AST, inlining constants and
-//! inferring missing shapes; [`to_graph_json`] exports a graph for serialization. Both keep
-//! the `quantized` marker of the interchange format.
+//! [`from_webnn_ast`] records operations and infers shapes. Resolve external weights
+//! before import. [`to_webnn_ast`] exports a graph with inline constants.
+//! Both preserve the graph’s `quantized` flag.
 
 use crate::error::GraphError;
 use crate::graph::{
@@ -30,7 +30,14 @@ use crate::graph::{
 use crate::graph_recorder::GraphRecorder;
 use crate::operators::Operation;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use webnn_graph::ast::{ConstDecl, ConstInit, GraphJson, Node, OperandDesc};
+use webnn_graph::ast::{ConstDecl, ConstInit, Graph, Node, OperandDesc};
+
+fn conversion_error(reason: impl Into<String>) -> GraphError {
+    GraphError::ConversionFailed {
+        format: "webnn-ast".into(),
+        reason: reason.into(),
+    }
+}
 
 /// The name used for an operand in the exported AST (and, for constants, as the safetensors tensor
 /// key and `@weights(...)` reference). Falls back to `operand_<idx>` when the operand is unnamed.
@@ -67,10 +74,9 @@ fn operand_export_name_with_overrides(
 fn to_webnn_datatype(dt: &DataType) -> Result<webnn_graph::ast::DataType, GraphError> {
     Ok(match dt {
         DataType::Bfloat16 | DataType::Float8e4m3 => {
-            return Err(GraphError::ConversionFailed {
-                format: "webnn-graph-json".into(),
-                reason: "bfloat16/float8e4m3 are not supported by this conversion".into(),
-            });
+            return Err(conversion_error(
+                "bfloat16/float8e4m3 are not supported by this conversion",
+            ));
         }
         DataType::Int4 => webnn_graph::ast::DataType::Int4,
         DataType::Uint4 => webnn_graph::ast::DataType::Uint4,
@@ -123,7 +129,7 @@ fn from_webnn_dimension(dim: &webnn_graph::ast::Dimension) -> Dimension {
     }
 }
 
-/// Build one [`webnn_graph::ast::Node`] for the operation at `op_index`, matching the shape produced by [`to_graph_json`].
+/// Build one [`webnn_graph::ast::Node`] for the operation at `op_index`, matching the shape produced by [`to_webnn_ast`].
 ///
 /// Useful for diagnostics (for example ONNX conversion failures) without serializing the full graph.
 pub fn graph_operation_to_webnn_node(
@@ -143,10 +149,7 @@ fn graph_operation_to_webnn_node_with_overrides(
     let operation = graph
         .operations
         .get(op_index)
-        .ok_or_else(|| GraphError::ConversionFailed {
-            format: "webnn-graph-json".to_string(),
-            reason: format!("operation index {op_index} out of range"),
-        })?;
+        .ok_or_else(|| conversion_error(format!("operation index {op_index} out of range")))?;
     let id = format!("op_{}", op_index);
 
     let input_names: Vec<String> = operation
@@ -283,12 +286,12 @@ pub(crate) enum ConstExport {
     ExternalWeights,
 }
 
-/// Convert GraphInfo to GraphJson, embedding constant data inline.
-pub fn to_graph_json(graph: &GraphInfo, quantized: bool) -> Result<GraphJson, GraphError> {
-    to_graph_json_with_consts(graph, quantized, ConstExport::Inline, None)
+/// Convert [`GraphInfo`] to the WebNN AST, embedding constant data inline.
+pub fn to_webnn_ast(graph: &GraphInfo, quantized: bool) -> Result<Graph, GraphError> {
+    to_webnn_ast_with_consts(graph, quantized, ConstExport::Inline, None)
 }
 
-/// Convert GraphInfo to GraphJson, choosing how constants are represented.
+/// Convert [`GraphInfo`] to the WebNN AST, choosing how constants are represented.
 ///
 /// With [`ConstExport::ExternalWeights`] the constant bytes are not copied into the AST; each
 /// constant becomes a `@weights(...)` reference keyed by the same name used here (`operand.name`,
@@ -298,12 +301,12 @@ pub fn to_graph_json(graph: &GraphInfo, quantized: bool) -> Result<GraphJson, Gr
 /// names in nodes) is taken from the override map instead of `graph.output_operands`. This lets the
 /// builder export a graph's outputs without mutating operand kinds/names first. When `None`, outputs
 /// are read from `graph.output_operands` using each operand's own name.
-pub(crate) fn to_graph_json_with_consts(
+pub(crate) fn to_webnn_ast_with_consts(
     graph: &GraphInfo,
     quantized: bool,
     const_export: ConstExport,
     output_override: Option<&OutputNameOverrides>,
-) -> Result<GraphJson, GraphError> {
+) -> Result<Graph, GraphError> {
     let mut inputs = BTreeMap::new();
     let mut consts = BTreeMap::new();
     let mut nodes = Vec::new();
@@ -311,7 +314,7 @@ pub(crate) fn to_graph_json_with_consts(
 
     // Process operands - separate inputs and constants
     for (idx, operand) in graph.operands.iter().enumerate() {
-        to_webnn_datatype(&operand.descriptor.data_type)?;
+        let data_type = to_webnn_datatype(&operand.descriptor.data_type)?;
         let name = operand_export_name(operand, idx);
 
         match &operand.kind {
@@ -319,7 +322,7 @@ pub(crate) fn to_graph_json_with_consts(
                 inputs.insert(
                     name,
                     OperandDesc {
-                        data_type: to_webnn_datatype(&operand.descriptor.data_type)?,
+                        data_type,
                         shape: operand
                             .descriptor
                             .shape
@@ -332,17 +335,12 @@ pub(crate) fn to_graph_json_with_consts(
             OperandKind::Constant => {
                 // Get constant data from the map
                 if let Some(constant) = graph.constant_operand_ids_to_handles.get(&(idx as u32)) {
-                    let const_shape =
-                        operand
-                            .descriptor
-                            .static_shape()
-                            .ok_or(GraphError::ConversionFailed {
-                                format: "webnn-graph-json".to_string(),
-                                reason: format!(
-                                    "constant operand {} has dynamic shape",
-                                    operand.name.as_deref().unwrap_or("unknown")
-                                ),
-                            })?;
+                    let const_shape = operand.descriptor.static_shape().ok_or_else(|| {
+                        conversion_error(format!(
+                            "constant operand {} has dynamic shape",
+                            operand.name.as_deref().unwrap_or("unknown")
+                        ))
+                    })?;
                     let init = match const_export {
                         ConstExport::Inline => ConstInit::InlineBytes {
                             bytes: constant.data.clone(),
@@ -355,19 +353,14 @@ pub(crate) fn to_graph_json_with_consts(
                     consts.insert(
                         name,
                         ConstDecl {
-                            data_type: to_webnn_datatype(&operand.descriptor.data_type)?,
+                            data_type,
                             shape: const_shape,
                             init,
                         },
                     );
                 }
             }
-            OperandKind::Intermediate => {
-                // Intermediates are not in graph json
-            }
-            OperandKind::Output => {
-                // Outputs are handled separately below
-            }
+            OperandKind::Intermediate | OperandKind::Output => {}
         }
     }
 
@@ -400,9 +393,8 @@ pub(crate) fn to_graph_json_with_consts(
         }
     }
 
-    Ok(GraphJson {
+    Ok(Graph {
         name: Some("graph".to_string()),
-        format: "webnn-graph-json".to_string(),
         version: 2,
         quantized: graph.quantized || quantized,
         inputs,
@@ -412,16 +404,16 @@ pub(crate) fn to_graph_json_with_consts(
     })
 }
 
-/// Convert GraphJson to GraphInfo using the same recorder and shape inference as
+/// Convert the WebNN AST to [`GraphInfo`] using the same recorder and shape inference as
 /// the public `MLGraphBuilder` API.
-pub fn from_graph_json(graph_json: &GraphJson) -> Result<GraphInfo, GraphError> {
-    from_graph_json_owned(graph_json.clone())
+pub fn from_webnn_ast(ast: &Graph) -> Result<GraphInfo, GraphError> {
+    from_webnn_ast_owned(ast.clone())
 }
 
-/// Converts an owned GraphJson without cloning inline constant buffers.
-pub fn from_graph_json_owned(graph_json: GraphJson) -> Result<GraphInfo, GraphError> {
-    from_graph_json_owned_with_options(
-        graph_json,
+/// Converts an owned AST without cloning inline constant buffers.
+pub fn from_webnn_ast_owned(ast: Graph) -> Result<GraphInfo, GraphError> {
+    from_webnn_ast_owned_with_options(
+        ast,
         &crate::mlcontextoptions::MLContextOptions::new(
             crate::mlcontextoptions::MLPowerPreference::Default,
             false,
@@ -429,21 +421,14 @@ pub fn from_graph_json_owned(graph_json: GraphJson) -> Result<GraphInfo, GraphEr
     )
 }
 
-/// Converts an owned GraphJson with the context's allowed data type check policy.
+/// Converts an owned AST with the context's allowed data type check policy.
 ///
 /// Only the data type policies are used; loading does not create or select a backend.
 /// Bypassed operations emit warnings. Shape and reference checks remain active.
-pub fn from_graph_json_owned_with_options(
-    graph_json: GraphJson,
+pub fn from_webnn_ast_owned_with_options(
+    ast: Graph,
     options: &crate::mlcontextoptions::MLContextOptions,
 ) -> Result<GraphInfo, GraphError> {
-    fn conversion_error(reason: impl Into<String>) -> GraphError {
-        GraphError::ConversionFailed {
-            format: "webnn-graph-json".to_string(),
-            reason: reason.into(),
-        }
-    }
-
     fn ensure_new_name(
         operand_map: &BTreeMap<String, u32>,
         name: &str,
@@ -457,14 +442,14 @@ pub fn from_graph_json_owned_with_options(
         Ok(())
     }
 
-    let GraphJson {
+    let Graph {
         quantized,
         inputs,
         consts,
         nodes,
         outputs,
         ..
-    } = graph_json;
+    } = ast;
     let mut recorder = GraphRecorder::new()
         .with_bypass_allowed_data_types_checks(options.bypass_allowed_data_types_checks)
         .with_allow_int4_uint4(options.allow_int4_uint4);
@@ -658,7 +643,10 @@ mod tests {
     #[test]
     fn low_precision_float_export_returns_error() {
         for data_type in [DataType::Bfloat16, DataType::Float8e4m3] {
-            assert!(to_webnn_datatype(&data_type).is_err());
+            assert!(matches!(
+                to_webnn_datatype(&data_type),
+                Err(GraphError::ConversionFailed { format, .. }) if format == "webnn-ast"
+            ));
         }
     }
 
@@ -672,8 +660,8 @@ mod tests {
             }
             outputs { y; }
         }"#;
-        let graph_json = webnn_graph::parser::parse_wg_text(text).expect("parse");
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let ast = webnn_graph::parser::parse_wg_text(text).expect("parse");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
         let y_idx = graph_info.output_operands[0];
         assert_eq!(
             graph_info.operands[y_idx as usize].descriptor.shape,
@@ -693,8 +681,8 @@ mod tests {
             }
             outputs { expanded_shape; }
         }"#;
-        let graph_json = webnn_graph::parser::parse_wg_text(text).expect("parse");
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let ast = webnn_graph::parser::parse_wg_text(text).expect("parse");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
 
         let shape_output = graph_info.operations[0]
             .output_operand()
@@ -824,18 +812,18 @@ mod tests {
                 quantized: false,
             };
 
-            let json = to_graph_json(&graph, false).expect("to_graph_json");
+            let ast = to_webnn_ast(&graph, false).expect("to_webnn_ast");
             let argument = if op_type == "tile" {
                 "repetitions"
             } else {
                 "newShape"
             };
             assert_eq!(
-                json.nodes[0].options.get(argument),
+                ast.nodes[0].options.get(argument),
                 Some(&serde_json::json!([])),
                 "{op_type} must serialize a scalar-rank argument explicitly"
             );
-            let loaded = from_graph_json(&json).expect("from_graph_json");
+            let loaded = from_webnn_ast(&ast).expect("from_webnn_ast");
             assert!(
                 loaded.operands[loaded.output_operands[0] as usize]
                     .descriptor
@@ -843,9 +831,9 @@ mod tests {
                     .is_empty()
             );
 
-            let mut missing = json;
+            let mut missing = ast;
             missing.nodes[0].options.remove(argument);
-            let error = from_graph_json(&missing).unwrap_err();
+            let error = from_webnn_ast(&missing).unwrap_err();
             assert!(
                 error.to_string().contains("missing required attributes"),
                 "unexpected {op_type} error: {error}"
@@ -878,31 +866,31 @@ mod tests {
     }
 
     #[test]
-    fn quantized_flag_roundtrips_json() {
+    fn quantized_flag_roundtrips_ast() {
         let graph = build_quantized_graph_info(DataType::Int8);
-        let json = to_graph_json(&graph, false).expect("to_graph_json");
-        assert!(json.quantized);
+        let ast = to_webnn_ast(&graph, false).expect("to_webnn_ast");
+        assert!(ast.quantized);
 
-        let graph_from_json = from_graph_json(&json).expect("from_graph_json");
-        assert!(graph_from_json.quantized);
+        let graph_from_ast = from_webnn_ast(&ast).expect("from_webnn_ast");
+        assert!(graph_from_ast.quantized);
         assert_eq!(
-            graph_from_json.operands[0].descriptor.data_type,
+            graph_from_ast.operands[0].descriptor.data_type,
             DataType::Int8
         );
-        assert_eq!(graph_from_json.output_operands, vec![1]);
+        assert_eq!(graph_from_ast.output_operands, vec![1]);
 
         // Passing quantized=true should also set the flag even if the graph info is false.
         let mut graph_not_marked = graph.clone();
         graph_not_marked.quantized = false;
-        let json_explicit = to_graph_json(&graph_not_marked, true).expect("to_graph_json");
-        assert!(json_explicit.quantized);
+        let ast_explicit = to_webnn_ast(&graph_not_marked, true).expect("to_webnn_ast");
+        assert!(ast_explicit.quantized);
     }
 
     #[test]
     fn quantized_flag_roundtrips_text() {
         let graph = build_quantized_graph_info(DataType::Uint4);
-        let graph_json = to_graph_json(&graph, true).expect("to_graph_json");
-        let text = serialize_graph_to_wg_text(&graph_json, SerializeOptions { quantized: true })
+        let ast = to_webnn_ast(&graph, true).expect("to_webnn_ast");
+        let text = serialize_graph_to_wg_text(&ast, SerializeOptions { quantized: true })
             .expect("serialize to text");
         let parsed = webnn_graph::parser::parse_wg_text(&text).expect("parse text");
         assert!(
@@ -916,13 +904,13 @@ mod tests {
         )
         .with_rustnn_allow_int4_uint4(true);
         let graph_info =
-            from_graph_json_owned_with_options(parsed, &options).expect("graph from text");
+            from_webnn_ast_owned_with_options(parsed, &options).expect("graph from text");
         assert!(graph_info.quantized);
         assert_eq!(graph_info.operands[0].descriptor.data_type, DataType::Uint4);
     }
 
     #[test]
-    fn test_to_graph_json_with_constants() {
+    fn test_to_webnn_ast_with_constants() {
         // Test conversion with constant operands
         let constant_data = vec![1u8, 2, 3, 4];
         let mut constant_map = HashMap::new();
@@ -971,18 +959,18 @@ mod tests {
             quantized: false,
         };
 
-        let json = to_graph_json(&graph, false).expect("to_graph_json");
+        let ast = to_webnn_ast(&graph, false).expect("to_webnn_ast");
 
-        assert_eq!(json.inputs.len(), 1);
-        assert!(json.inputs.contains_key("input"));
-        assert_eq!(json.consts.len(), 1);
-        assert!(json.consts.contains_key("weight"));
-        assert_eq!(json.outputs.len(), 1);
-        assert!(json.outputs.contains_key("output"));
+        assert_eq!(ast.inputs.len(), 1);
+        assert!(ast.inputs.contains_key("input"));
+        assert_eq!(ast.consts.len(), 1);
+        assert!(ast.consts.contains_key("weight"));
+        assert_eq!(ast.outputs.len(), 1);
+        assert!(ast.outputs.contains_key("output"));
     }
 
     #[test]
-    fn test_to_graph_json_with_operations() {
+    fn test_to_webnn_ast_with_operations() {
         // Test conversion with operations
         let mut attrs = serde_json::Map::new();
         attrs.insert("alpha".to_string(), serde_json::json!(0.01));
@@ -1026,16 +1014,22 @@ mod tests {
             quantized: false,
         };
 
-        let json = to_graph_json(&graph, false).expect("to_graph_json");
+        let ast = to_webnn_ast(&graph, false).expect("to_webnn_ast");
 
-        assert_eq!(json.nodes.len(), 1);
-        assert_eq!(json.nodes[0].op, "leakyRelu");
-        assert_eq!(json.nodes[0].inputs, vec!["x"]);
-        assert!(json.nodes[0].options.contains_key("alpha"));
+        assert_eq!(ast.nodes.len(), 1);
+        assert_eq!(ast.nodes[0].op, "leakyRelu");
+        assert_eq!(ast.nodes[0].inputs, vec!["x"]);
+        assert!(ast.nodes[0].options.contains_key("alpha"));
+
+        let diagnostic = graph_operation_to_webnn_node(&graph, 0).unwrap();
+        assert_eq!(
+            serde_json::to_value(diagnostic).unwrap(),
+            serde_json::to_value(&ast.nodes[0]).unwrap()
+        );
     }
 
     #[test]
-    fn test_from_graph_json_creates_operands() {
+    fn test_from_webnn_ast_creates_operands() {
         use webnn_graph::ast::{ConstDecl, ConstInit, OperandDesc};
 
         let mut inputs = BTreeMap::new();
@@ -1059,21 +1053,17 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
             consts,
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
 
         // Check we have operands: input and constant
-        // Note: outputs in GraphJson don't create separate operands unless they're
+        // Note: outputs in the AST don't create separate operands unless they're
         // referenced by nodes, they just mark existing operands as outputs
         assert!(graph_info.operands.len() >= 2);
         assert_eq!(graph_info.input_operands.len(), 1);
@@ -1083,7 +1073,7 @@ mod tests {
     }
 
     #[test]
-    fn test_from_graph_json_with_scalar_constant() {
+    fn test_from_webnn_ast_with_scalar_constant() {
         use webnn_graph::ast::{ConstDecl, ConstInit};
 
         let mut consts = BTreeMap::new();
@@ -1098,18 +1088,13 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts,
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
 
         // Scalar constant should be created
         assert_eq!(graph_info.operands.len(), 1);
@@ -1149,11 +1134,11 @@ mod tests {
             quantized: false,
         };
 
-        let json = to_graph_json(&graph, false).expect("to_graph_json");
+        let ast = to_webnn_ast(&graph, false).expect("to_webnn_ast");
 
         // Generated names should be present
-        assert!(json.inputs.contains_key("operand_0"));
-        assert!(json.outputs.contains_key("operand_1"));
+        assert!(ast.inputs.contains_key("operand_0"));
+        assert!(ast.outputs.contains_key("operand_1"));
     }
 
     #[test]
@@ -1178,8 +1163,8 @@ mod tests {
 
         for dtype in types {
             let graph = build_quantized_graph_info(dtype);
-            let json = to_graph_json(&graph, false).expect("to_graph_json");
-            let back = from_graph_json_owned_with_options(json, &options).expect("from_graph_json");
+            let ast = to_webnn_ast(&graph, false).expect("to_webnn_ast");
+            let back = from_webnn_ast_owned_with_options(ast, &options).expect("from_webnn_ast");
 
             assert_eq!(
                 back.operands[0].descriptor.data_type, dtype,
@@ -1203,18 +1188,13 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts,
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
         assert_eq!(
             graph_info.operands[0].descriptor.data_type,
             DataType::Float16
@@ -1237,18 +1217,13 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts: consts.clone(),
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let result = from_graph_json(&graph_json);
+        let result = from_webnn_ast(&ast);
         result.unwrap();
 
         // Test Uint32, Int64, Uint64, Int8, Uint8
@@ -1273,19 +1248,13 @@ mod tests {
                 },
             );
 
-            let graph_json = GraphJson {
+            let ast = Graph {
                 name: Some("test".to_string()),
-                format: "webnn-graph-json".to_string(),
-                version: 2,
-                quantized: false,
-                inputs: BTreeMap::new(),
                 consts,
-                nodes: vec![],
-                outputs: BTreeMap::new(),
+                ..Graph::new()
             };
 
-            from_graph_json(&graph_json)
-                .unwrap_or_else(|e| panic!("Failed for type {:?}: {e}", dtype));
+            from_webnn_ast(&ast).unwrap_or_else(|e| panic!("Failed for type {:?}: {e}", dtype));
         }
     }
 
@@ -1303,18 +1272,13 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts,
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let result = from_graph_json(&graph_json);
+        let result = from_webnn_ast(&ast);
         assert!(result.is_err());
         match result.unwrap_err() {
             GraphError::ConversionFailed { reason, .. } => {
@@ -1338,18 +1302,13 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts,
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let result = from_graph_json(&graph_json);
+        let result = from_webnn_ast(&ast);
         assert!(result.is_err());
         match result.unwrap_err() {
             GraphError::ConversionFailed { reason, .. } => {
@@ -1373,18 +1332,13 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts,
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
         assert_eq!(graph_info.operands.len(), 1);
         assert!(matches!(graph_info.operands[0].kind, OperandKind::Constant));
         // Weight references should create empty data (to be filled by loader)
@@ -1411,18 +1365,14 @@ mod tests {
             outputs: None,
         }];
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes,
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let result = from_graph_json(&graph_json);
+        let result = from_webnn_ast(&ast);
         assert!(result.is_err());
         match result.unwrap_err() {
             GraphError::ConversionFailed { reason, .. } => {
@@ -1454,18 +1404,15 @@ mod tests {
         let mut outputs = BTreeMap::new();
         outputs.insert("result".to_string(), "relu_output".to_string());
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes,
             outputs,
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
         // Should create an output operand named after the node.id
         assert!(
             graph_info
@@ -1489,18 +1436,13 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts,
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let result = from_graph_json(&graph_json);
+        let result = from_webnn_ast(&ast);
         result.unwrap();
     }
 
@@ -1518,18 +1460,13 @@ mod tests {
             },
         );
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts,
-            nodes: vec![],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let result = from_graph_json(&graph_json);
+        let result = from_webnn_ast(&ast);
         result.unwrap();
     }
 
@@ -1552,18 +1489,14 @@ mod tests {
             outputs: Some(vec![]), // Empty outputs vector
         }];
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes,
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
 
-        let result = from_graph_json(&graph_json);
+        let result = from_webnn_ast(&ast);
         // Should succeed but create no output operands for the operation
         let graph_info = result.unwrap();
         assert_eq!(graph_info.operations.len(), 1);
@@ -1623,18 +1556,17 @@ mod tests {
         let mut outputs = BTreeMap::new();
         outputs.insert("result".to_string(), "q".to_string());
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("q_test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
             quantized: true,
             inputs,
             consts,
             nodes,
             outputs,
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
 
         let out_id = graph_info.output_operands[0] as usize;
         let out_desc = &graph_info.operands[out_id].descriptor;
@@ -1680,18 +1612,15 @@ mod tests {
         let mut outputs = BTreeMap::new();
         outputs.insert("result".to_string(), "cumsum".to_string());
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("cumsum_test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes,
             outputs,
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
 
         let out_id = graph_info.output_operands[0] as usize;
         let out_desc = &graph_info.operands[out_id].descriptor;
@@ -1770,18 +1699,15 @@ mod tests {
         let mut outputs = BTreeMap::new();
         outputs.insert("result".to_string(), "gru".to_string());
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("gru_test".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes,
             outputs,
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
 
         let out_id = graph_info.output_operands[0] as usize;
         let out_desc = &graph_info.operands[out_id].descriptor;
@@ -1793,7 +1719,7 @@ mod tests {
     }
 
     #[test]
-    fn test_from_graph_json_parses_dynamic_input_dimensions() {
+    fn test_from_webnn_ast_parses_dynamic_input_dimensions() {
         use webnn_graph::ast::{
             DataType as WDataType, Dimension as WDimension, DynamicDimension as WDynamicDimension,
             OperandDesc,
@@ -1817,13 +1743,9 @@ mod tests {
         let mut outputs = BTreeMap::new();
         outputs.insert("x_out".to_string(), "x_out".to_string());
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("dynamic_input".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes: vec![Node {
                 id: "x_identity".to_string(),
                 op: "identity".to_string(),
@@ -1832,9 +1754,10 @@ mod tests {
                 outputs: Some(vec!["x_out".to_string()]),
             }],
             outputs,
+            ..Graph::new()
         };
 
-        let graph_info = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph_info = from_webnn_ast(&ast).expect("from_webnn_ast");
         assert_eq!(graph_info.input_operands.len(), 1);
         let input = &graph_info.operands[graph_info.input_operands[0] as usize];
         assert_eq!(input.name.as_deref(), Some("x"));
@@ -1852,7 +1775,7 @@ mod tests {
     }
 
     #[test]
-    fn test_to_graph_json_preserves_dynamic_dimensions() {
+    fn test_to_webnn_ast_preserves_dynamic_dimensions() {
         let graph = GraphInfo {
             operands: vec![
                 Operand {
@@ -1893,8 +1816,8 @@ mod tests {
             quantized: false,
         };
 
-        let json = to_graph_json(&graph, false).expect("to_graph_json");
-        let input_desc = json.inputs.get("x").expect("input x");
+        let ast = to_webnn_ast(&graph, false).expect("to_webnn_ast");
+        let input_desc = ast.inputs.get("x").expect("input x");
         assert_eq!(input_desc.shape.len(), 2);
         match &input_desc.shape[0] {
             webnn_graph::ast::Dimension::Dynamic(d) => {
@@ -1907,7 +1830,7 @@ mod tests {
     }
 
     #[test]
-    fn test_to_graph_json_rejects_dynamic_constant_shape() {
+    fn test_to_webnn_ast_rejects_dynamic_constant_shape() {
         let mut constants = HashMap::new();
         constants.insert(
             0u32,
@@ -1937,7 +1860,7 @@ mod tests {
             quantized: false,
         };
 
-        let err = to_graph_json(&graph, false).unwrap_err();
+        let err = to_webnn_ast(&graph, false).unwrap_err();
         match err {
             GraphError::ConversionFailed { reason, .. } => {
                 assert!(reason.contains("constant operand"));
@@ -1948,7 +1871,7 @@ mod tests {
     }
 
     #[test]
-    fn test_from_graph_json_dynamic_expand_shape_inference_subset() {
+    fn test_from_webnn_ast_dynamic_expand_shape_inference_subset() {
         use webnn_graph::ast::{
             DataType as WDataType, Dimension as WDimension, DynamicDimension as WDynamicDimension,
             OperandDesc,
@@ -1989,18 +1912,15 @@ mod tests {
         let mut outputs = BTreeMap::new();
         outputs.insert("y".to_string(), "y".to_string());
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("dynamic_expand_subset".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes,
             outputs,
+            ..Graph::new()
         };
 
-        let graph = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph = from_webnn_ast(&ast).expect("from_webnn_ast");
         let y_id = graph.output_operands[0] as usize;
         let y_shape = &graph.operands[y_id].descriptor.shape;
         assert_eq!(y_shape.len(), 2);
@@ -2015,7 +1935,7 @@ mod tests {
     }
 
     #[test]
-    fn test_from_graph_json_dynamic_reshape_shape_inference_subset() {
+    fn test_from_webnn_ast_dynamic_reshape_shape_inference_subset() {
         use webnn_graph::ast::{
             DataType as WDataType, Dimension as WDimension, DynamicDimension as WDynamicDimension,
             OperandDesc,
@@ -2057,18 +1977,15 @@ mod tests {
         let mut outputs = BTreeMap::new();
         outputs.insert("y".to_string(), "y".to_string());
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("dynamic_reshape_subset".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes,
             outputs,
+            ..Graph::new()
         };
 
-        let graph = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph = from_webnn_ast(&ast).expect("from_webnn_ast");
         let y_id = graph.output_operands[0] as usize;
         let y_shape = &graph.operands[y_id].descriptor.shape;
         assert_eq!(y_shape.len(), 2);
@@ -2083,7 +2000,7 @@ mod tests {
     }
 
     #[test]
-    fn test_from_graph_json_dynamic_where_broadcast_subset() {
+    fn test_from_webnn_ast_dynamic_where_broadcast_subset() {
         use webnn_graph::ast::{
             DataType as WDataType, Dimension as WDimension, DynamicDimension as WDynamicDimension,
             OperandDesc,
@@ -2135,18 +2052,15 @@ mod tests {
         let mut outputs = BTreeMap::new();
         outputs.insert("y".to_string(), "y".to_string());
 
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("dynamic_where_subset".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes,
             outputs,
+            ..Graph::new()
         };
 
-        let graph = from_graph_json(&graph_json).expect("from_graph_json");
+        let graph = from_webnn_ast(&ast).expect("from_webnn_ast");
         let y_id = graph.output_operands[0] as usize;
         let y_shape = &graph.operands[y_id].descriptor.shape;
         assert_eq!(y_shape.len(), 2);
@@ -2170,13 +2084,9 @@ mod tests {
                 shape: wshape(&[2]),
             },
         );
-        let graph_json = GraphJson {
+        let ast = Graph {
             name: Some("forward_reference".to_string()),
-            format: "webnn-graph-json".to_string(),
-            version: 2,
-            quantized: false,
             inputs,
-            consts: BTreeMap::new(),
             nodes: vec![
                 Node {
                     id: "consumer".to_string(),
@@ -2193,22 +2103,18 @@ mod tests {
                     outputs: Some(vec!["later".to_string()]),
                 },
             ],
-            outputs: BTreeMap::new(),
+            ..Graph::new()
         };
-        let error = from_graph_json(&graph_json).unwrap_err();
+        let error = from_webnn_ast(&ast).unwrap_err();
         assert!(error.to_string().contains("missing or forward reference"));
     }
 
     #[test]
-    fn owned_graph_json_moves_inline_constant_bytes() {
+    fn owned_ast_moves_inline_constant_bytes() {
         let bytes = vec![0_u8, 0, 128, 63, 0, 0, 0, 64];
         let original_pointer = bytes.as_ptr();
-        let graph_json = GraphJson {
-            format: "webnn-graph-json".to_string(),
-            version: 2,
+        let ast = Graph {
             name: Some("owned".to_string()),
-            quantized: false,
-            inputs: BTreeMap::new(),
             consts: BTreeMap::from([(
                 "weight".to_string(),
                 webnn_graph::ast::ConstDecl {
@@ -2225,9 +2131,10 @@ mod tests {
                 outputs: Some(vec!["result".to_string()]),
             }],
             outputs: BTreeMap::from([("result".to_string(), "result".to_string())]),
+            ..Graph::new()
         };
-        let borrowed = from_graph_json(&graph_json).unwrap();
-        let owned = from_graph_json_owned(graph_json).unwrap();
+        let borrowed = from_webnn_ast(&ast).unwrap();
+        let owned = from_webnn_ast_owned(ast).unwrap();
 
         assert_eq!(borrowed.operands.len(), owned.operands.len());
         assert_eq!(borrowed.operations.len(), owned.operations.len());

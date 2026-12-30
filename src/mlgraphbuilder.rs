@@ -51,7 +51,7 @@ use crate::shape_inference::{
     infer_slice_shape, infer_split_shapes, infer_squeeze_shape, infer_tile_shape,
     infer_transpose_shape_dimensions, infer_triangular_shape, infer_unsqueeze_shape_dimensions,
 };
-use crate::webnn_json::to_graph_json;
+use crate::webnn_ast::to_webnn_ast;
 use crate::{DataType, Operand, OperandDescriptor, OperandKind, Operation};
 use crate::{
     GraphInfo,
@@ -2124,9 +2124,9 @@ impl<'context, 'builder> MLGraphBuilder<'context, 'builder> {
         }
         let graph = recorder.into_graph().ok()?;
 
-        let graph_json = to_graph_json(&graph, false).ok()?;
+        let ast = to_webnn_ast(&graph, false).ok()?;
         webnn_graph::serialize::serialize_graph_to_wg_text(
-            &graph_json,
+            &ast,
             SerializeOptions { quantized: false },
         )
         .ok()
@@ -2272,9 +2272,9 @@ impl<'context, 'builder> MLGraphBuilder<'context, 'builder> {
         if graph.operands.len() < 20 {
             trace!("Building graph:\n{graph:#?}");
             trace!("WebNN graph:\n{}", {
-                if let Ok(graph_json) = to_graph_json(&graph, false) {
+                if let Ok(ast) = to_webnn_ast(&graph, false) {
                     webnn_graph::serialize::serialize_graph_to_wg_text(
-                        &graph_json,
+                        &ast,
                         SerializeOptions { quantized: false },
                     )
                     .unwrap_or_else(|_| String::new())
@@ -3476,7 +3476,7 @@ mod test {
     }
 
     #[test]
-    fn builder_and_graph_json_loader_record_equivalent_static_graphs() {
+    fn builder_and_ast_import_record_equivalent_static_graphs() {
         let descriptor = MLOperandDescriptor::new(
             crate::operator_enums::MLOperandDataType::Float32,
             vec![2, 3],
@@ -3488,8 +3488,8 @@ mod test {
         outputs.insert("result", result);
         let built = builder.finish_graph_info(&outputs).unwrap();
 
-        let json = crate::webnn_json::to_graph_json(&built, false).unwrap();
-        let loaded = crate::webnn_json::from_graph_json(&json).unwrap();
+        let ast = crate::webnn_ast::to_webnn_ast(&built, false).unwrap();
+        let loaded = crate::webnn_ast::from_webnn_ast(&ast).unwrap();
 
         assert_eq!(loaded.input_operands, built.input_operands);
         assert_eq!(loaded.output_operands, built.output_operands);

@@ -56,7 +56,7 @@ Key modules (`docs/architecture/overview.md` has the full table):
 | `src/operators.rs`, `src/operator_options.rs`, `src/operator_enums.rs` | `Operation` enum (one variant per operation, `op_type()`), `ML*Options` structs, spec enums |
 | `src/shape_inference.rs`, `src/runtime_checks.rs` | Builder shape rules and dispatch-time binding checks |
 | `src/graph.rs` | `GraphInfo`, `Operand`, `Dimension` (static or dynamic), `DataType`, 4-bit packing |
-| `src/loader.rs`, `src/webnn_json.rs`, `src/webnn_save.rs` | `.webnn` import and export through the `webnn-graph` crate, `.safetensors` weights |
+| `src/loader.rs`, `src/webnn_ast.rs`, `src/webnn_save.rs` | `.webnn` import and export through the `webnn-graph` crate, `.safetensors` weights |
 | `src/converters/{onnx,coreml_mlprogram,trtx,litert,cann,webnn}.rs` | Lowering of `GraphInfo` to each backend format; `ConverterRegistry` |
 | `src/backends/{ort,trtx,coreml,litert,cann}.rs`, `src/backends/caching.rs` | Backend contexts implementing the crate-private `MLBackendContext` and `MLBackendBuilder` traits; on-disk caches |
 | `cli/` | CLI workspace member (`rustnn-cli`): conversion registry, runtime discovery, MLContext execution |
@@ -119,7 +119,7 @@ Check the Chromium reference implementation first
 `ort/graph_builder_ort.cc`, `coreml/graph_builder_coreml.cc` and
 `tflite/graph_builder_tflite.cc`) for the expected lowering and edge cases. Then follow the
 checklist in `docs/development/setup.md`: options struct, `Operation` variant and `op_type`,
-shape inference with tests, builder method, `webnn_json` mapping, each converter (or an explicit
+shape inference with tests, builder method, `webnn_ast` mapping, each converter (or an explicit
 unsupported entry), WPT per backend with snapshot sync, `make docs-backend-ops`, and the
 method and option-field Rustdoc. Do not maintain parallel API tables in guide pages.
 

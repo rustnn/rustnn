@@ -15,7 +15,7 @@
 //!   [`mlgraphbuilder::MLGraphBuilder::rustnn_save_webnn`]).
 //! * **Graph model.** [`graph::GraphInfo`] holds operands and strongly typed
 //!   [`operators::Operation`] variants. It is backend-agnostic and round-trips through the
-//!   `.webnn` format via [`loader`] and [`webnn_json`].
+//!   `.webnn` format via [`loader`] and [`webnn_ast`].
 //! * **Legacy pipeline.** [`load_graph_from_path`], [`ConverterRegistry`] and the
 //!   functions in [`executors`] run a stored graph without an
 //!   `MLContext`. Executors reload the converted model on every call and have no device
@@ -156,7 +156,7 @@ pub mod protos;
 pub mod runtime_checks;
 pub mod shape_inference;
 pub mod tensor;
-pub mod webnn_json;
+pub mod webnn_ast;
 pub(crate) mod webnn_save;
 
 #[cfg(all(target_os = "macos", feature = "coreml-runtime"))]

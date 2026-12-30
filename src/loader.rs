@@ -11,7 +11,7 @@ use webnn_graph::external_weights::WeightResolveError;
 
 use crate::error::GraphError;
 use crate::graph::GraphInfo;
-use crate::webnn_json;
+use crate::webnn_ast;
 
 /// Sanitize WebNN text format identifiers by replacing dots and colons with underscores.
 ///
@@ -124,17 +124,17 @@ pub fn load_graph_from_path_with_options(
     })?;
     let contents = fs::read_to_string(path_ref).map_err(|err| GraphError::io(path_ref, err))?;
     let sanitized = sanitize_webnn_identifiers(&contents);
-    let mut graph_json = webnn_graph::parser::parse_wg_text(&sanitized).map_err(|e| {
+    let mut ast = webnn_graph::parser::parse_wg_text(&sanitized).map_err(|e| {
         GraphError::ConversionFailed {
             format: "webnn-text".to_string(),
             reason: format!("Failed to parse .webnn file: {e}"),
         }
     })?;
 
-    webnn_graph::external_weights::resolve_external_weights(&mut graph_json, path_ref, None)
+    webnn_graph::external_weights::resolve_external_weights(&mut ast, path_ref, None)
         .map_err(map_weight_resolve_error)?;
 
-    let graph = webnn_json::from_graph_json_owned_with_options(graph_json, options)?;
+    let graph = webnn_ast::from_webnn_ast_owned_with_options(ast, options)?;
     tracing::info!(
         operands = graph.operands.len(),
         operations = graph.operations.len()

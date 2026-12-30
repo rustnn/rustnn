@@ -101,16 +101,16 @@ fn builder_result_with_options(
 }
 
 fn assert_imports(graph: &GraphInfo) {
-    let interchange = rustnn::webnn_json::to_graph_json(graph, false).unwrap();
-    rustnn::webnn_json::from_graph_json(&interchange)
+    let interchange = rustnn::webnn_ast::to_webnn_ast(graph, false).unwrap();
+    rustnn::webnn_ast::from_webnn_ast(&interchange)
         .expect("valid quantization parameters must survive graph import");
 }
 
 fn rejected(graph: &GraphInfo, reason: &str) {
     let error = builder_result(graph).expect_err("invalid parameters must fail at builder call");
     assert!(error.to_string().contains(reason), "{error}");
-    let interchange = rustnn::webnn_json::to_graph_json(graph, false).unwrap();
-    let error = rustnn::webnn_json::from_graph_json(&interchange)
+    let interchange = rustnn::webnn_ast::to_webnn_ast(graph, false).unwrap();
+    let error = rustnn::webnn_ast::from_webnn_ast(&interchange)
         .expect_err("invalid parameters must fail through the graph recorder import path");
     assert!(error.to_string().contains(reason), "{error}");
 }
@@ -391,8 +391,8 @@ fn quantization_integer_extensions_require_explicit_options() {
                 &options,
             )
             .unwrap();
-            let json = rustnn::webnn_json::to_graph_json(&built, false).unwrap();
-            rustnn::webnn_json::from_graph_json_owned_with_options(json, &options).unwrap();
+            let ast = rustnn::webnn_ast::to_webnn_ast(&built, false).unwrap();
+            rustnn::webnn_ast::from_webnn_ast_owned_with_options(ast, &options).unwrap();
         }
     }
     // The packed-integer policy must not enable the separate int32-input extension.

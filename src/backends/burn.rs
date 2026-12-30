@@ -385,7 +385,7 @@ impl<'context> MLBackendContext<'context> for BurnContext {
 mod tests {
     use super::*;
     use crate::mlcontext::{Backend, MLContext, MLContextOptions, MLPowerPreference};
-    use crate::webnn_json::from_graph_json;
+    use crate::webnn_ast::from_webnn_ast;
 
     #[test]
     fn dispatch_preserves_tensor_types() {
@@ -985,8 +985,8 @@ webnn_graph "sample_graph" v1 {
   outputs { sum; }
 }"#;
         let sanitized = crate::loader::sanitize_webnn_identifiers(contents);
-        let graph_json = webnn_graph::parser::parse_wg_text(&sanitized).unwrap();
-        let graph_info = from_graph_json(&graph_json).unwrap();
+        let ast = webnn_graph::parser::parse_wg_text(&sanitized).unwrap();
+        let graph_info = from_webnn_ast(&ast).unwrap();
 
         let mut context = MLContext::create(
             &MLContextOptions::new(MLPowerPreference::Default, false)
