@@ -22,9 +22,9 @@
 //! ambiguity), and the corresponding ML*Options struct. All option types and MLDimension
 //! are reused from [crate::operator_options].
 //!
-//! Graph interchange JSON should use [`Operation::from_json_attributes`] (op type string,
-//! input/output operand ids, and one attributes object); it parses options and method-level
-//! fields and returns a complete [`Operation`].
+//! When deserializing a [`GraphInfo`](crate::graph::GraphInfo) from JSON, Serde uses
+//! [`Operation::from_json_attributes`] to reconstruct each operation from its type,
+//! input and output operand IDs, and attributes object.
 //!
 //! # Spec reference
 //!
@@ -2251,9 +2251,8 @@ impl Operation {
     /// Parse WebNN-style attributes JSON (method parameters and options keys in one object),
     /// wire operand indices, and return a fully built [`Operation`].
     ///
-    /// This is the preferred entry point for graph interchange: callers do not handle
-    /// [`OperatorOptions`] or [`OperationExtras`] separately. Null or empty object attributes
-    /// deserialize as default options with no stripped extras.
+    /// This method extracts [`OperatorOptions`] and [`OperationExtras`] from the same object.
+    /// Null or empty attributes yield default options and no extras.
     ///
     /// Returns `None` if `op_type` is unknown or operand lengths do not match.
     pub fn from_json_attributes(
