@@ -46,7 +46,7 @@ the same pull request. Documentation follows the code; there is no later cleanup
 | Operator support in a converter (`src/converters/*.rs`) | Run `make docs-backend-ops`, then refresh the WPT snapshots or expected-failure list of that backend (`make wpt-sync-<backend>`) |
 | A lowering rule or a backend constraint in a converter | The backend section of `docs/development/converters.md` |
 | An error variant or a new failure mode | The rustdoc of the variant and, when users will meet it, a row in `docs/user-guide/troubleshooting.md` |
-| The `.webnn`, JSON or weight file handling (`src/loader.rs`, `src/webnn_json.rs`, `src/webnn_save.rs`) | The source comments and shared `docs/reference/graph-files.md`; link to `webnn-graph` for format rules |
+| The `.webnn` or weight file handling (`src/loader.rs`, `src/webnn_json.rs`, `src/webnn_save.rs`) | The source comments and shared `docs/reference/graph-files.md`; link to `webnn-graph` for format rules |
 | A new operation | The "Adding an operation" checklist in `docs/development/setup.md`, including the method and option-field Rustdoc |
 | The builder or context API (`src/mlgraphbuilder.rs`, `src/mlcontext.rs`) | The affected source comments and crate example; workflow examples only when they use the changed call |
 | Makefile targets, scripts or CI workflows | `docs/development/setup.md` and `.github/workflows/README.md` |

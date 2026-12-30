@@ -28,7 +28,7 @@ Where the models come from:
 
 Other files in `examples/`:
 
-- `sample_graph.webnn`, `sample_graph.json`, `toy_transformer.webnn`, `toy_transformer.json`:
+- `sample_graph.webnn`, `toy_transformer.webnn`:
   small graphs for `load_graph_from_path`.
 - `imagenet_classes.txt`, `images/test.jpg`, `sample_text.txt`: inputs for the examples.
 - `experimental/*.py`: Python scripts that run the exported ONNX models through ONNX Runtime

@@ -138,7 +138,7 @@ Then:
 3. `src/shape_inference.rs`: output shape and data type rules, with unit tests.
 4. `src/mlgraphbuilder.rs`: the builder method, through one of the `impl_*_op!` macros or
    explicitly when the signature does not fit.
-5. `src/webnn_json.rs`: import and export mapping for the text and JSON formats.
+5. `src/webnn_json.rs`: import and export mapping for the `.webnn` AST.
 6. Converters: `src/converters/onnx.rs`, `coreml_mlprogram.rs`, `trtx.rs`, `litert.rs`, `cann.rs`.
    A backend that cannot support the operation must reject it explicitly (LiteRT:
    `unsupported_ops`; CANN: `webnn_op_to_hiai` or a dedicated lowering block).

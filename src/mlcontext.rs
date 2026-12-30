@@ -722,7 +722,7 @@ impl<'context> MLContext<'context> {
         self.backend.accelerated()
     }
 
-    /// Build a graph loaded from rustnn's `.webnn`/`.json` formats.
+    /// Build a graph loaded from a `.webnn` file.
     pub fn rustnn_build_graph(&mut self, graph: GraphInfo) -> Result<MLGraph<'context>> {
         let mut builder = self.backend.create_builder()?;
         builder.build(graph)

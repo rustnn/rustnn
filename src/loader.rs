@@ -89,11 +89,7 @@ fn map_weight_resolve_error(err: WeightResolveError) -> GraphError {
     }
 }
 
-/// Load a graph from a webnn-graph file (.webnn text or .json)
-///
-/// Supports two formats:
-/// - `.webnn` - Text DSL parsed into the shared `GraphJson` representation
-/// - `.json` - Direct JSON format (webnn-graph-json)
+/// Load a graph from a `.webnn` text file.
 ///
 /// External constants are resolved once through [`webnn_graph::resolve_external_weights`], which
 /// handles both ordinary and packed-4-bit SafeTensors tensors as well as manifest-backed weights.
@@ -107,7 +103,7 @@ fn map_weight_resolve_error(err: WeightResolveError) -> GraphError {
     level = "info",
     fields(
         path = %path.as_ref().display(),
-        format = %graph_format(path.as_ref()),
+        format = "webnn",
     )
 )]
 pub fn load_graph_from_path(path: impl AsRef<Path>) -> Result<GraphInfo, GraphError> {
@@ -130,39 +126,18 @@ pub fn load_graph_from_path_with_options(
     options: &crate::mlcontextoptions::MLContextOptions,
 ) -> Result<GraphInfo, GraphError> {
     let path_ref = path.as_ref();
+    check_graph_path(path_ref).map_err(|reason| GraphError::ConversionFailed {
+        format: "unknown".to_string(),
+        reason,
+    })?;
     let contents = fs::read_to_string(path_ref).map_err(|err| GraphError::io(path_ref, err))?;
-
-    // Determine format based on file extension
-    let mut graph_json = if let Some(ext) = path_ref.extension() {
-        match ext.to_str() {
-            Some("webnn") => {
-                // Sanitize identifiers (replace dots with underscores)
-                let sanitized = sanitize_webnn_identifiers(&contents);
-                // Parse .webnn text format
-                webnn_graph::parser::parse_wg_text(&sanitized).map_err(|e| {
-                    GraphError::ConversionFailed {
-                        format: "webnn-text".to_string(),
-                        reason: format!("Failed to parse .webnn file: {}", e),
-                    }
-                })?
-            }
-            Some("json") => {
-                // Parse JSON format
-                serde_json::from_str(&contents)?
-            }
-            _ => {
-                return Err(GraphError::ConversionFailed {
-                    format: "unknown".to_string(),
-                    reason: format!("Unsupported file extension: {:?}. Use .webnn or .json", ext),
-                });
-            }
+    let sanitized = sanitize_webnn_identifiers(&contents);
+    let mut graph_json = webnn_graph::parser::parse_wg_text(&sanitized).map_err(|e| {
+        GraphError::ConversionFailed {
+            format: "webnn-text".to_string(),
+            reason: format!("Failed to parse .webnn file: {e}"),
         }
-    } else {
-        return Err(GraphError::ConversionFailed {
-            format: "unknown".to_string(),
-            reason: "No file extension found. Use .webnn or .json".to_string(),
-        });
-    };
+    })?;
 
     webnn_graph::external_weights::resolve_external_weights(&mut graph_json, path_ref, None, None)
         .map_err(map_weight_resolve_error)?;
@@ -175,12 +150,12 @@ pub fn load_graph_from_path_with_options(
     Ok(graph)
 }
 
-/// The format `load_graph_from_path` parses a path as, from its extension.
-fn graph_format(path: &Path) -> &'static str {
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some("webnn") => "webnn",
-        Some("json") => "json",
-        _ => "unknown",
+/// Keep graph file validation consistent across loading and saving.
+pub(crate) fn check_graph_path(path: &Path) -> Result<(), String> {
+    if path.extension().is_some_and(|ext| ext == "webnn") {
+        Ok(())
+    } else {
+        Err(format!("Expected a .webnn graph file: {}", path.display()))
     }
 }
 
@@ -265,144 +240,42 @@ mod tests {
     }
 
     #[test]
-    fn test_load_json_file() {
-        let temp_dir = TempDir::new().unwrap();
-        let json_path = temp_dir.path().join("test_graph.json");
-
-        // Create a minimal valid webnn-graph-json format
-        let json_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": {
-                    "dataType": "float32",
-                    "shape": [1, 3, 224, 224]
+    fn load_only_webnn_graph_files() {
+        let dir = TempDir::new().unwrap();
+        let options = crate::mlcontextoptions::MLContextOptions::new(
+            crate::mlcontextoptions::MLPowerPreference::Default,
+            false,
+        );
+        let graph = include_str!("../examples/sample_graph.webnn");
+        let json =
+            serde_json::to_string(&webnn_graph::parser::parse_wg_text(graph).unwrap()).unwrap();
+        for name in ["graph.json", "graph", "graph.txt", "uppercase.WEBNN"] {
+            let path = dir.path().join(name);
+            for content in [graph, &json] {
+                fs::write(&path, content).unwrap();
+                for result in [
+                    load_graph_from_path(&path),
+                    load_graph_from_path_with_options(&path, &options),
+                ] {
+                    assert!(result.unwrap_err().to_string().contains(".webnn"));
                 }
-            },
-            "consts": {},
-            "nodes": [
-                {
-                    "id": "relu_0",
-                    "op": "relu",
-                    "inputs": ["x"],
-                    "options": {},
-                    "outputs": ["y"]
-                }
-            ],
-            "outputs": {
-                "y": "y"
-            }
-        }"#;
-
-        fs::write(&json_path, json_content).unwrap();
-
-        // Load the graph
-        let graph = load_graph_from_path(&json_path).expect("Failed to load JSON graph");
-        assert!(graph.operands.len() >= 2); // At least input and output
-        assert_eq!(graph.input_operands.len(), 1);
-        assert_eq!(graph.output_operands.len(), 1);
-    }
-
-    #[test]
-    fn test_load_file_without_extension() {
-        let temp_dir = TempDir::new().unwrap();
-        let no_ext_path = temp_dir.path().join("test_graph");
-
-        fs::write(&no_ext_path, "{}").unwrap();
-
-        let result = load_graph_from_path(&no_ext_path);
-        assert!(result.is_err());
-
-        let err = result.unwrap_err();
-        match err {
-            GraphError::ConversionFailed { reason, .. } => {
-                assert!(reason.contains("No file extension"));
-            }
-            _ => panic!("Expected ConversionFailed error, got {:?}", err),
-        }
-    }
-
-    #[test]
-    fn test_load_file_with_unsupported_extension() {
-        let temp_dir = TempDir::new().unwrap();
-        let bad_ext_path = temp_dir.path().join("test_graph.txt");
-
-        fs::write(&bad_ext_path, "{}").unwrap();
-
-        let result = load_graph_from_path(&bad_ext_path);
-        assert!(result.is_err());
-
-        let err = result.unwrap_err();
-        match err {
-            GraphError::ConversionFailed { reason, .. } => {
-                assert!(reason.contains("Unsupported file extension"));
-            }
-            _ => panic!("Expected ConversionFailed error, got {:?}", err),
-        }
-    }
-
-    #[test]
-    fn test_load_nonexistent_file() {
-        let result = load_graph_from_path("/nonexistent/path/to/graph.json");
-        assert!(result.is_err());
-
-        let err = result.unwrap_err();
-        match err {
-            GraphError::Io { .. } => {
-                // Expected IO error
-            }
-            _ => panic!("Expected Io error, got {:?}", err),
-        }
-    }
-
-    #[test]
-    fn test_load_invalid_json() {
-        let temp_dir = TempDir::new().unwrap();
-        let json_path = temp_dir.path().join("invalid.json");
-
-        fs::write(&json_path, "{ invalid json ").unwrap();
-
-        let result = load_graph_from_path(&json_path);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_load_webnn_text_format() {
-        let temp_dir = TempDir::new().unwrap();
-        let webnn_path = temp_dir.path().join("test.webnn");
-
-        // Create a simple WebNN text format file
-        let webnn_content = r#"
-        graph test (
-            %input: f32[1,3,224,224]
-        ) -> (
-            %output: f32[1,1000]
-        ) {
-            %output = relu(%input)
-        }
-        "#;
-
-        fs::write(&webnn_path, webnn_content).unwrap();
-
-        // Load the graph
-        let result = load_graph_from_path(&webnn_path);
-
-        // This should either succeed or fail with a specific parsing error
-        // (depending on whether the simple format is fully supported)
-        match result {
-            Ok(graph) => {
-                assert!(graph.operands.len() >= 2); // At least input and output
-            }
-            Err(GraphError::ConversionFailed { format, reason }) => {
-                assert_eq!(format, "webnn-text");
-                // Parsing error is acceptable for this test
-                assert!(reason.contains("parse"));
-            }
-            Err(e) => {
-                // Other errors are acceptable for complex webnn parsing
-                eprintln!("WebNN parsing error (acceptable): {:?}", e);
             }
         }
+
+        let path = dir.path().join("graph.webnn");
+        assert!(matches!(
+            load_graph_from_path(&path),
+            Err(GraphError::Io { .. })
+        ));
+        for content in [json.as_str(), "malformed"] {
+            fs::write(&path, content).unwrap();
+            assert!(matches!(load_graph_from_path(&path),
+                Err(GraphError::ConversionFailed { format, .. }) if format == "webnn-text"));
+        }
+        fs::write(&path, graph).unwrap();
+        let loaded = load_graph_from_path(&path).unwrap();
+        assert_eq!(loaded.input_operands.len(), 1);
+        assert_eq!(loaded.output_operands.len(), 1);
     }
 
     #[test]
@@ -426,39 +299,16 @@ mod tests {
     #[test]
     fn test_load_with_manifest_and_weights() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let manifest_path = temp_dir.path().join("model.manifest.json");
         let weights_path = temp_dir.path().join("model.weights");
 
         // Create a minimal graph JSON with weight reference
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": {
-                    "dataType": "float32",
-                    "shape": [2]
-                }
-            },
-            "consts": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "weight" }
-                }
-            },
-            "nodes": [
-                {
-                    "id": "add_0",
-                    "op": "add",
-                    "inputs": ["x", "weight"],
-                    "options": {},
-                    "outputs": ["y"]
-                }
-            ],
-            "outputs": {
-                "y": "y"
-            }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { weight: f32[2] @weights("weight"); }
+            nodes { y = add(x, weight); }
+            outputs { y; }
         }"#;
 
         // Create manifest with tensor metadata
@@ -495,39 +345,16 @@ mod tests {
     #[test]
     fn test_load_with_sanitized_weight_names() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let manifest_path = temp_dir.path().join("manifest.json");
         let weights_path = temp_dir.path().join("model.weights");
 
         // Graph uses sanitized name (underscores)
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": {
-                    "dataType": "float32",
-                    "shape": [2]
-                }
-            },
-            "consts": {
-                "model_weight_0": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "model_weight_0" }
-                }
-            },
-            "nodes": [
-                {
-                    "id": "add_0",
-                    "op": "add",
-                    "inputs": ["x", "model_weight_0"],
-                    "options": {},
-                    "outputs": ["y"]
-                }
-            ],
-            "outputs": {
-                "y": "y"
-            }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { model_weight_0: f32[2] @weights("model_weight_0"); }
+            nodes { y = add(x, model_weight_0); }
+            outputs { y; }
         }"#;
 
         // Manifest uses original dotted name
@@ -557,29 +384,13 @@ mod tests {
     #[test]
     fn test_load_without_manifest_falls_back() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
 
         // No external weight refs; no sidecar files required
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": {
-                    "dataType": "float32",
-                    "shape": [2]
-                }
-            },
-            "consts": {},
-            "nodes": [{
-                "id": "identity_0",
-                "op": "identity",
-                "inputs": ["x"],
-                "options": {},
-                "outputs": ["y"]
-            }],
-            "outputs": {
-                "y": "y"
-            }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            nodes { y = identity(x); }
+            outputs { y; }
         }"#;
 
         fs::write(&graph_path, graph_content).unwrap();
@@ -592,18 +403,11 @@ mod tests {
     #[test]
     fn test_load_with_invalid_manifest_falls_back() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let manifest_path = temp_dir.path().join("manifest.json");
         let weights_path = temp_dir.path().join("model.weights");
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {},
-            "consts": {},
-            "nodes": [],
-            "outputs": {}
-        }"#;
+        let graph_content = r#"webnn_graph "empty" v1 { outputs {} }"#;
 
         fs::write(&graph_path, graph_content).unwrap();
         fs::write(&manifest_path, "{ invalid json }").unwrap();
@@ -617,36 +421,15 @@ mod tests {
     #[test]
     fn test_load_with_weights_out_of_bounds() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let manifest_path = temp_dir.path().join("manifest.json");
         let weights_path = temp_dir.path().join("model.weights");
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": {
-                    "dataType": "float32",
-                    "shape": [2]
-                }
-            },
-            "consts": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "weight" }
-                }
-            },
-            "nodes": [{
-                "id": "identity_0",
-                "op": "identity",
-                "inputs": ["x"],
-                "options": {},
-                "outputs": ["y"]
-            }],
-            "outputs": {
-                "y": "y"
-            }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { weight: f32[2] @weights("weight"); }
+            nodes { y = identity(x); }
+            outputs { y; }
         }"#;
 
         // Manifest specifies byte range beyond weights file size
@@ -681,28 +464,12 @@ mod tests {
     #[test]
     fn test_load_external_weights_missing_sidecars_errors() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": { "dataType": "float32", "shape": [2] }
-            },
-            "consts": {
-                "w": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "w" }
-                }
-            },
-            "nodes": [{
-                "id": "identity_0",
-                "op": "identity",
-                "inputs": ["x"],
-                "options": {},
-                "outputs": ["y"]
-            }],
-            "outputs": { "y": "y" }
+        let graph_path = temp_dir.path().join("model.webnn");
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { w: f32[2] @weights("w"); }
+            nodes { y = identity(x); }
+            outputs { y; }
         }"#;
         fs::write(&graph_path, graph_content).unwrap();
         let result = load_graph_from_path(&graph_path);
@@ -716,32 +483,14 @@ mod tests {
     #[test]
     fn test_load_with_safetensors() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let st_path = temp_dir.path().join("model.safetensors");
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": { "dataType": "float32", "shape": [2] }
-            },
-            "consts": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "weight" }
-                }
-            },
-            "nodes": [
-                {
-                    "id": "add_0",
-                    "op": "add",
-                    "inputs": ["x", "weight"],
-                    "options": {},
-                    "outputs": ["y"]
-                }
-            ],
-            "outputs": { "y": "y" }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { weight: f32[2] @weights("weight"); }
+            nodes { y = add(x, weight); }
+            outputs { y; }
         }"#;
 
         let tensor_bytes: Vec<u8> = vec![0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40];
@@ -755,30 +504,14 @@ mod tests {
     #[test]
     fn test_load_safetensors_sanitized_tensor_name() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let st_path = temp_dir.path().join("model.safetensors");
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": { "dataType": "float32", "shape": [2] }
-            },
-            "consts": {
-                "onnx__weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "onnx__weight" }
-                }
-            },
-            "nodes": [{
-                "id": "identity_0",
-                "op": "identity",
-                "inputs": ["x"],
-                "options": {},
-                "outputs": ["y"]
-            }],
-            "outputs": { "y": "y" }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { onnx__weight: f32[2] @weights("onnx__weight"); }
+            nodes { y = identity(x); }
+            outputs { y; }
         }"#;
 
         let tensor_bytes: Vec<u8> = vec![0u8; 8];
@@ -791,32 +524,16 @@ mod tests {
     #[test]
     fn test_safetensors_preferred_over_manifest() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let manifest_path = temp_dir.path().join("manifest.json");
         let weights_path = temp_dir.path().join("model.weights");
         let st_path = temp_dir.path().join("model.safetensors");
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": { "dataType": "float32", "shape": [2] }
-            },
-            "consts": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "weight" }
-                }
-            },
-            "nodes": [{
-                "id": "identity_0",
-                "op": "identity",
-                "inputs": ["x"],
-                "options": {},
-                "outputs": ["y"]
-            }],
-            "outputs": { "y": "y" }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { weight: f32[2] @weights("weight"); }
+            nodes { y = identity(x); }
+            outputs { y; }
         }"#;
 
         fs::write(&graph_path, graph_content).unwrap();
@@ -835,31 +552,15 @@ mod tests {
     #[test]
     fn test_load_with_invalid_manifest_errors_when_weights_required() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let manifest_path = temp_dir.path().join("manifest.json");
         let weights_path = temp_dir.path().join("model.weights");
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": { "dataType": "float32", "shape": [2] }
-            },
-            "consts": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "weight" }
-                }
-            },
-            "nodes": [{
-                "id": "identity_0",
-                "op": "identity",
-                "inputs": ["x"],
-                "options": {},
-                "outputs": ["y"]
-            }],
-            "outputs": { "y": "y" }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { weight: f32[2] @weights("weight"); }
+            nodes { y = identity(x); }
+            outputs { y; }
         }"#;
 
         fs::write(&graph_path, graph_content).unwrap();
@@ -877,37 +578,16 @@ mod tests {
     #[test]
     fn test_load_with_namespace_separator_in_manifest() {
         let temp_dir = TempDir::new().unwrap();
-        let graph_path = temp_dir.path().join("model.json");
+        let graph_path = temp_dir.path().join("model.webnn");
         let manifest_path = temp_dir.path().join("manifest.json");
         let weights_path = temp_dir.path().join("model.weights");
 
         // Graph uses sanitized namespace separator
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": {
-                "x": {
-                    "dataType": "float32",
-                    "shape": [2]
-                }
-            },
-            "consts": {
-                "onnx__weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "onnx__weight" }
-                }
-            },
-            "nodes": [{
-                "id": "identity_0",
-                "op": "identity",
-                "inputs": ["x"],
-                "options": {},
-                "outputs": ["y"]
-            }],
-            "outputs": {
-                "y": "y"
-            }
+        let graph_content = r#"webnn_graph "test" v1 {
+            inputs { x: f32[2]; }
+            consts { onnx__weight: f32[2] @weights("onnx__weight"); }
+            nodes { y = identity(x); }
+            outputs { y; }
         }"#;
 
         // Manifest uses original namespace separator

@@ -19,7 +19,7 @@ Documentation map:
 | Operator support per backend (generated) | `docs/development/backend-operator-support.md` |
 | WPT conformance harness | `docs/testing/wpt-test-guide.md` |
 | Backend pages: TensorRT-RTX, CoreML, LiteRT, CANN, browser WebNN | `docs/integration/` |
-| `.webnn`, JSON and weights (shared with loader Rustdoc) | `docs/reference/graph-files.md` |
+| `.webnn` and weights (shared with loader Rustdoc) | `docs/reference/graph-files.md` |
 | Rust API reference | `make docs-api` (rustdoc), published under https://rustnn.github.io/rustnn/api/rustnn/ |
 
 ## Read this first
@@ -56,7 +56,7 @@ Key modules (`docs/architecture/overview.md` has the full table):
 | `src/operators.rs`, `src/operator_options.rs`, `src/operator_enums.rs` | `Operation` enum (one variant per operation, `op_type()`), `ML*Options` structs, spec enums |
 | `src/shape_inference.rs`, `src/runtime_checks.rs` | Builder shape rules and dispatch-time binding checks |
 | `src/graph.rs` | `GraphInfo`, `Operand`, `Dimension` (static or dynamic), `DataType`, 4-bit packing |
-| `src/loader.rs`, `src/webnn_json.rs`, `src/webnn_save.rs` | `.webnn` text and JSON import and export through the `webnn-graph` crate, `.safetensors` weights |
+| `src/loader.rs`, `src/webnn_json.rs`, `src/webnn_save.rs` | `.webnn` import and export through the `webnn-graph` crate, `.safetensors` weights |
 | `src/converters/{onnx,coreml_mlprogram,trtx,litert,cann,webnn}.rs` | Lowering of `GraphInfo` to each backend format; `ConverterRegistry` |
 | `src/backends/{ort,trtx,coreml,litert,cann}.rs`, `src/backends/caching.rs` | Backend contexts implementing the crate-private `MLBackendContext` and `MLBackendBuilder` traits; on-disk caches |
 | `cli/` | CLI workspace member (`rustnn-cli`): conversion registry, runtime discovery, MLContext execution |
