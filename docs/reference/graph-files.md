@@ -1,7 +1,7 @@
 # Graph files and weights
 
 RustNN requires the `.webnn` extension for loading and saving graphs.
-This text format is specific to the project.
+This text format is specific to the project, not a serialization format defined by W3C WebNN.
 The format contracts are maintained by `webnn-graph`:
 
 - [Graph syntax](https://github.com/rustnn/webnn-graph/blob/main/docs/webnn-format.md)
