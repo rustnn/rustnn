@@ -3,7 +3,7 @@
 //! The `infer_*_shape` functions implement the shape rules of the WebNN specification
 //! (broadcasting, convolution and pooling arithmetic, reductions, gathers, and so on). They
 //! are called by [`crate::mlgraphbuilder::MLGraphBuilder`] when an operation is recorded and
-//! by [`crate::webnn_ast`] when a stored graph is imported. Functions with a `_dimensions`
+//! by the graph recorder during [`crate::loader`] import. Functions with a `_dimensions`
 //! suffix operate on [`Dimension`] values and propagate dynamic bounds.
 
 use crate::error::GraphError;

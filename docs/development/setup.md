@@ -55,6 +55,7 @@ Use the Makefile targets; they set feature flags and environment variables consi
 | `build` | `cargo build` with default features |
 | `check-converters` | Check each converter independently with defaults disabled |
 | `test` | `cargo fmt`, `clippy -D warnings`, `cargo test`, operator report drift check |
+| `test-quantization-validation` | Run the library tests for quantization through the builder and AST import |
 | `fmt`, `fmt-check`, `lint` | rustfmt (apply / check), clippy only |
 | `clean`, `clean-all` | `cargo clean`; also the docs site and coverage output |
 | `onnxruntime-download` | Fetch the pinned ONNX Runtime into `target/onnxruntime`; export `ORT_DYLIB_PATH` afterwards |

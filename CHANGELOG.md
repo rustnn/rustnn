@@ -7,7 +7,7 @@ This changelog consolidates the previous `RELEASE_NOTES_*.md` files into a singl
 ## [Unreleased]
 
 ### Breaking changes
-- Rename `rustnn::webnn_json` to `rustnn::webnn_ast`, `to_graph_json` to `to_webnn_ast` and `from_graph_json` to `from_webnn_ast`, including the owned and options variants. Callers such as `rustnnwasm-demo` and the `rustnnpt` runner must use the matching `webnn_graph::ast::Graph` type. AST conversion errors now use `webnn-ast`.
+- WebNN AST conversion (formerly `rustnn::webnn_json`, renamed to `rustnn::webnn_ast`) is now crate-private. Use `load_graph_from_path` or `loader::load_graph_from_path_with_options` to load models and `MLGraphBuilder::rustnn_save_webnn` to save them. Direct AST import and export are no longer public. AST conversion errors use `webnn-ast`. Bindings can still deserialize and compile `GraphInfo` directly.
 - Graph loaders, `rustnn-cli` and builder saves require `.webnn`. Convert legacy JSON graphs with the `webnn-graph` developer example `graph_json import` before loading.
 - External weights require SafeTensors. Convert legacy raw weights and manifests before loading. The SmolLM example now requires local `--model` and `--tokenizer` paths.
 

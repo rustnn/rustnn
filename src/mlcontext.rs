@@ -722,7 +722,8 @@ impl<'context> MLContext<'context> {
         self.backend.accelerated()
     }
 
-    /// Build a graph loaded from a `.webnn` file.
+    /// Compile a complete [`GraphInfo`], for example from [`crate::load_graph_from_path`]
+    /// or a language binding, using this context's backend.
     pub fn rustnn_build_graph(&mut self, graph: GraphInfo) -> Result<MLGraph<'context>> {
         let mut builder = self.backend.create_builder()?;
         builder.build(graph)

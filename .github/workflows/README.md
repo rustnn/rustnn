@@ -14,6 +14,8 @@
 
 ## Conventions
 
+- The library tests include quantization checks for the builder and AST importer.
+  Run them locally with `make test-quantization-validation`.
 - The Rust version is pinned in `rust-toolchain.toml`; every workflow that installs Rust pins
   the same version. Bump them together (the toolchain file lists the workflows).
 - `protoc` is installed in every job; `flatc` in jobs that build the `litert-runtime` feature.

@@ -22,13 +22,17 @@ let graph_info = rustnn::load_graph_from_path("model.webnn")?;
 let mut graph = context.rustnn_build_graph(graph_info)?;
 ```
 
-The loader parses the text into `webnn_graph::ast::Graph`, resolves external weights and
-uses `rustnn::webnn_ast` to record operations with RustNN’s shape inference and validation.
-Loading returns a backend-independent `GraphInfo`; it does not compile, execute, or numerically
-validate a model. Compile it with
+The loader parses the text, resolves external weights and records operations with RustNN’s
+shape inference and validation. It returns a backend-independent `GraphInfo`. Compile it with
 [MLContext::rustnn_build_graph](https://rustnn.github.io/rustnn/api/rustnn/mlcontext/struct.MLContext.html#method.rustnn_build_graph),
 then use the usual tensor write, dispatch, and read calls. Model-output comparisons belong in
 execution tests.
+
+RustNN keeps conversion between the `webnn-graph` AST and `GraphInfo` internal.
+For inspection and scripting, `webnn-graph` exposes its AST and supports JSON dumps via Serde.
+Language bindings can separately serialize and deserialize `GraphInfo` and compile it directly
+with `MLContext::rustnn_build_graph` or `MLGraphBuilder::build_graph_info`.
+The file loaders accept only `.webnn`.
 
 Loading enforces the generated specification data type rules by default. To use
 backend extensions such as packed 4-bit quantization, set

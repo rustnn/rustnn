@@ -1,12 +1,10 @@
 //! Quantization parameters obey the same contracts through the builder and graph import.
 
-use rustnn::graph::{DataType, Dimension, GraphInfo, Operand, OperandDescriptor, OperandKind};
-use rustnn::mlcontext::{
-    MLContextOptions, MLNamedOperands, MLOperandDescriptor, MLPowerPreference,
-};
-use rustnn::mlgraphbuilder::MLGraphBuilder;
-use rustnn::operator_enums::MLOperandDataType;
-use rustnn::operators::Operation;
+use crate::graph::{DataType, Dimension, GraphInfo, Operand, OperandDescriptor, OperandKind};
+use crate::mlcontext::{MLContextOptions, MLNamedOperands, MLOperandDescriptor, MLPowerPreference};
+use crate::mlgraphbuilder::MLGraphBuilder;
+use crate::operator_enums::MLOperandDataType;
+use crate::operators::Operation;
 
 fn graph(
     quantize: bool,
@@ -61,7 +59,7 @@ fn graph(
     }
 }
 
-fn builder_result(graph: &GraphInfo) -> rustnn::error::Result<GraphInfo> {
+fn builder_result(graph: &GraphInfo) -> crate::error::Result<GraphInfo> {
     builder_result_with_options(
         graph,
         &MLContextOptions::new(MLPowerPreference::Default, false),
@@ -71,7 +69,7 @@ fn builder_result(graph: &GraphInfo) -> rustnn::error::Result<GraphInfo> {
 fn builder_result_with_options(
     graph: &GraphInfo,
     options: &MLContextOptions,
-) -> rustnn::error::Result<GraphInfo> {
+) -> crate::error::Result<GraphInfo> {
     let mut builder = MLGraphBuilder::new_uncompiled_with_options(options);
     let mut inputs = vec![];
     for operand in &graph.operands[..3] {
@@ -101,16 +99,16 @@ fn builder_result_with_options(
 }
 
 fn assert_imports(graph: &GraphInfo) {
-    let interchange = rustnn::webnn_ast::to_webnn_ast(graph, false).unwrap();
-    rustnn::webnn_ast::from_webnn_ast(&interchange)
+    let interchange = super::to_webnn_ast(graph, false).unwrap();
+    super::from_webnn_ast(&interchange)
         .expect("valid quantization parameters must survive graph import");
 }
 
 fn rejected(graph: &GraphInfo, reason: &str) {
     let error = builder_result(graph).expect_err("invalid parameters must fail at builder call");
     assert!(error.to_string().contains(reason), "{error}");
-    let interchange = rustnn::webnn_ast::to_webnn_ast(graph, false).unwrap();
-    let error = rustnn::webnn_ast::from_webnn_ast(&interchange)
+    let interchange = super::to_webnn_ast(graph, false).unwrap();
+    let error = super::from_webnn_ast(&interchange)
         .expect_err("invalid parameters must fail through the graph recorder import path");
     assert!(error.to_string().contains(reason), "{error}");
 }
@@ -385,14 +383,14 @@ fn quantization_integer_extensions_require_explicit_options() {
                 &[1],
             );
             let built = builder_result_with_options(&graph, &options).unwrap();
-            rustnn::operation_type_support::check_allowed_data_types_with_options(
+            crate::operation_type_support::check_allowed_data_types_with_options(
                 &built.operations[0],
                 &built,
                 &options,
             )
             .unwrap();
-            let ast = rustnn::webnn_ast::to_webnn_ast(&built, false).unwrap();
-            rustnn::webnn_ast::from_webnn_ast_owned_with_options(ast, &options).unwrap();
+            let ast = super::to_webnn_ast(&built, false).unwrap();
+            super::from_webnn_ast_owned_with_options(ast, &options).unwrap();
         }
     }
     // The packed-integer policy must not enable the separate int32-input extension.
