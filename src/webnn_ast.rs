@@ -18,7 +18,7 @@
 
 //! Conversion between RustNN’s [`GraphInfo`] and the `webnn-graph` AST ([`Graph`]).
 //!
-//! [`from_webnn_ast`] records operations and infers shapes. Resolve external weights
+//! [`from_webnn_ast_owned_with_options`] records operations and infers shapes. Resolve external weights
 //! before import. [`to_webnn_ast`] exports a graph with inline constants.
 //! Both preserve the graph’s `quantized` flag.
 
@@ -132,15 +132,15 @@ fn from_webnn_dimension(dim: &webnn_graph::ast::Dimension) -> Dimension {
 /// Build one [`webnn_graph::ast::Node`] for the operation at `op_index`, matching the shape produced by [`to_webnn_ast`].
 ///
 /// Useful for diagnostics (for example ONNX conversion failures) without serializing the full graph.
-pub fn graph_operation_to_webnn_node(
+#[cfg(any(feature = "onnx-converter", test))]
+pub(crate) fn graph_operation_to_webnn_node(
     graph: &GraphInfo,
     op_index: usize,
 ) -> Result<Node, GraphError> {
     graph_operation_to_webnn_node_with_overrides(graph, op_index, None)
 }
 
-/// Same as [`graph_operation_to_webnn_node`], but operand names can be overridden (see
-/// [`OutputNameOverrides`]). Used by the save path to name graph outputs without mutating operands.
+/// Apply [`OutputNameOverrides`] to name graph outputs without mutating operands.
 fn graph_operation_to_webnn_node_with_overrides(
     graph: &GraphInfo,
     op_index: usize,
@@ -287,7 +287,7 @@ pub(crate) enum ConstExport {
 }
 
 /// Convert [`GraphInfo`] to the WebNN AST, embedding constant data inline.
-pub fn to_webnn_ast(graph: &GraphInfo, quantized: bool) -> Result<Graph, GraphError> {
+pub(crate) fn to_webnn_ast(graph: &GraphInfo, quantized: bool) -> Result<Graph, GraphError> {
     to_webnn_ast_with_consts(graph, quantized, ConstExport::Inline, None)
 }
 
@@ -406,12 +406,14 @@ pub(crate) fn to_webnn_ast_with_consts(
 
 /// Convert the WebNN AST to [`GraphInfo`] using the same recorder and shape inference as
 /// the public `MLGraphBuilder` API.
-pub fn from_webnn_ast(ast: &Graph) -> Result<GraphInfo, GraphError> {
+#[cfg(test)]
+pub(crate) fn from_webnn_ast(ast: &Graph) -> Result<GraphInfo, GraphError> {
     from_webnn_ast_owned(ast.clone())
 }
 
 /// Converts an owned AST without cloning inline constant buffers.
-pub fn from_webnn_ast_owned(ast: Graph) -> Result<GraphInfo, GraphError> {
+#[cfg(test)]
+fn from_webnn_ast_owned(ast: Graph) -> Result<GraphInfo, GraphError> {
     from_webnn_ast_owned_with_options(
         ast,
         &crate::mlcontextoptions::MLContextOptions::new(
@@ -425,7 +427,7 @@ pub fn from_webnn_ast_owned(ast: Graph) -> Result<GraphInfo, GraphError> {
 ///
 /// Only the data type policies are used; loading does not create or select a backend.
 /// Bypassed operations emit warnings. Shape and reference checks remain active.
-pub fn from_webnn_ast_owned_with_options(
+pub(crate) fn from_webnn_ast_owned_with_options(
     ast: Graph,
     options: &crate::mlcontextoptions::MLContextOptions,
 ) -> Result<GraphInfo, GraphError> {
@@ -626,6 +628,9 @@ pub fn from_webnn_ast_owned_with_options(
         .into_graph()
         .map_err(|error| conversion_error(error.to_string()))
 }
+
+#[cfg(test)]
+mod quantization_validation;
 
 #[cfg(test)]
 mod tests {

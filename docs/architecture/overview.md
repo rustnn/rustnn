@@ -84,8 +84,8 @@ operations are variants of `Operation` with named fields for their operand indic
 attribute names are checked at compile time and every converter matches on the enum.
 
 `webnn-graph` parses `.webnn` text into `webnn_graph::ast::Graph`. After weight resolution,
-`webnn_ast` imports the AST through the same graph recorder as `MLGraphBuilder`. On export,
-it maps `GraphInfo` back to the AST for serialization.
+the crate-private `webnn_ast` module imports the AST through the same graph recorder as
+`MLGraphBuilder`. On export, it maps `GraphInfo` back to the AST for serialization.
 
 Dynamic dimensions (`Dimension::Dynamic { name, max_size }`) are part of the model but only
 accepted when the `dynamic-inputs` feature is enabled.
