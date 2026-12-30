@@ -14,7 +14,7 @@
 //!   additions carry a `rustnn_` prefix (for example
 //!   [`mlgraphbuilder::MLGraphBuilder::rustnn_save_webnn`]).
 //! * **Graph model.** [`graph::GraphInfo`] holds operands and strongly typed
-//!   [`operators::Operation`] variants. Use [`loader`] to load a `.webnn` file or
+//!   [`operators::Operation`] variants. Use [`loader`] to load `.webnn` from disk or memory, or
 //!   [`mlgraphbuilder::MLGraphBuilder::build_graph_info`] to compile a complete graph.
 //! * **Legacy pipeline.** [`load_graph_from_path`], [`ConverterRegistry`] and the
 //!   functions in [`executors`] run a stored graph without an
